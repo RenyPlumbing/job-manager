@@ -1438,11 +1438,29 @@ function JobCard({ job, onEdit, onDelete, onToggleComplete, showCompletedCheck, 
   );
 }
 
+function DetailIcon({ kind }: { kind: 'name' | 'street' | 'city' | 'phone' | 'email' | 'note' }) {
+  const common = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  if (kind === 'name') return <svg {...common}><circle cx="12" cy="8" r="3.2" /><path d="M5 19c1.4-3 3.8-4.5 7-4.5S17.6 16 19 19" /></svg>;
+  if (kind === 'street') return <svg {...common}><path d="M4 11.5 12 4l8 7.5" /><path d="M7 10.5V20h10v-9.5" /></svg>;
+  if (kind === 'city') return <svg {...common}><path d="M12 21s6-5.2 6-10a6 6 0 1 0-12 0c0 4.8 6 10 6 10z" /><circle cx="12" cy="11" r="2" /></svg>;
+  if (kind === 'phone') return <svg {...common}><rect x="8" y="2.5" width="8" height="19" rx="2" /><path d="M11 18.5h2" /></svg>;
+  if (kind === 'email') return <svg {...common}><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="m4 7 8 6 8-6" /></svg>;
+  return <svg {...common}><path d="M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 20V5A1.5 1.5 0 0 1 7 3.5z" /><path d="M14 3.5V8h4.5M8 12h8M8 16h6" /></svg>;
+}
+
+function DetailRow({ kind, children, tall }: { kind: 'name' | 'street' | 'city' | 'phone' | 'email' | 'note'; children: string; tall?: boolean }) {
+  return (
+    <div className={`flex gap-2 ${tall ? 'items-start' : 'items-center'}`}>
+      <span className={`text-gray-600 shrink-0 ${tall ? 'mt-2' : ''}`}><DetailIcon kind={kind} /></span>
+      <div className={`flex-1 rounded-xl border border-gray-400 bg-white px-3 py-2.5 text-base text-gray-900 ${tall ? 'min-h-28 whitespace-pre-wrap' : ''}`}>{children || 'N/A'}</div>
+    </div>
+  );
+}
+
 function JobDetails({ job, onClose, onEdit }: { job: Job; onClose: () => void; onEdit: () => void }) {
   const email = readEmail(job.notes);
   const notes = readNotes(job.notes);
   const address = splitAddress(job.address);
-  const box = 'rounded-xl border border-gray-400 bg-white px-3 py-2.5 text-base text-gray-900';
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-3" onClick={onClose}>
       <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-4" onClick={e => e.stopPropagation()}>
@@ -1451,12 +1469,12 @@ function JobDetails({ job, onClose, onEdit }: { job: Job; onClose: () => void; o
           <button type="button" onClick={onEdit} className="text-blue-600 shrink-0">Edit</button>
         </div>
         <div className="rounded-2xl border border-gray-400 p-3 space-y-2">
-          <div className={box}>{job.customer_name || 'N/A'}</div>
-          <div className={box}>{address.street || 'N/A'}</div>
-          <div className={box}>{address.city || 'N/A'}</div>
-          <div className={box}>{job.customer_phone || 'N/A'}</div>
-          <div className={box}>{email || 'N/A'}</div>
-          <div className={`${box} min-h-28 whitespace-pre-wrap`}>{[job.description, notes].filter(Boolean).join('\n') || 'N/A'}</div>
+          <DetailRow kind="name">{job.customer_name || 'N/A'}</DetailRow>
+          <DetailRow kind="street">{address.street || 'N/A'}</DetailRow>
+          <DetailRow kind="city">{address.city || 'N/A'}</DetailRow>
+          <DetailRow kind="phone">{job.customer_phone || 'N/A'}</DetailRow>
+          <DetailRow kind="email">{email || 'N/A'}</DetailRow>
+          <DetailRow kind="note" tall>{[job.description, notes].filter(Boolean).join('\n') || 'N/A'}</DetailRow>
         </div>
         <ContactActions phone={job.customer_phone} address={job.address} />
         {job.photos && job.photos.length > 0 && <PhotoGallery urls={job.photos} />}
