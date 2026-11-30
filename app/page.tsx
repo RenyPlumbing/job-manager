@@ -903,6 +903,7 @@ export default function Home() {
           <button onClick={signOut} className="text-sm text-gray-600 px-2 py-1">Sign out</button>
         </div>
       </header>
+      <div className="bg-amber-400 text-black text-center text-xs font-semibold px-3 py-1">Test version. This is not the live app.</div>
       {settingsOpen && (
         <>
           <button type="button" aria-label="Close settings" className="fixed inset-0 z-20" onClick={() => setSettingsOpen(false)} />
