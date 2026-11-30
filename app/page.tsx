@@ -510,6 +510,7 @@ export default function Home() {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
   const [calendarView, setCalendarView] = useState<'month' | 'week' | 'day' | 'tiles'>('month');
+  const dayTap = useRef<{ time: number; key: string }>({ time: 0, key: '' });
   const [showJobModal, setShowJobModal] = useState(false);
   const [editingJob, setEditingJob] = useState<Job | null>(null);
   const [viewingJob, setViewingJob] = useState<Job | null>(null);
@@ -971,7 +972,7 @@ export default function Home() {
             <div className="grid grid-cols-7 gap-0.5 text-center text-xs font-medium text-gray-500 mb-1">
               {['S','M','T','W','T','F','S'].map((d, i) => <div key={i}>{d}</div>)}
             </div>
-            <div className="space-y-0.5 text-xs">
+            <div className="space-y-0.5 touch-manipulation text-xs">
               {Array.from({ length: Math.ceil(days.length / 7) }, (_, weekIndex) => days.slice(weekIndex * 7, weekIndex * 7 + 7)).map(week => {
                 const weekJobs = week.flatMap(day => jobsOnDate(day)).filter((job, index, list) => list.findIndex(item => item.id === job.id) === index);
                 const spans = weekSpans(weekJobs, week);
@@ -984,11 +985,23 @@ export default function Home() {
                         const isToday = isSameDay(day, new Date());
                         const isSelected = selectedDate ? isSameDay(day, selectedDate) : false;
                         return (
-                          <div key={day.toISOString()} onClick={() => setSelectedDate(day)}
+                          <div key={day.toISOString()} onClick={() => {
+                            const key = format(day, 'yyyy-MM-dd');
+                            const now = Date.now();
+                            if (dayTap.current.key === key && now - dayTap.current.time < 400) {
+                              dayTap.current = { time: 0, key: '' };
+                              setSelectedDate(day);
+                              setCurrentMonth(day);
+                              setCalendarView('day');
+                              return;
+                            }
+                            dayTap.current = { time: now, key };
+                            setSelectedDate(day);
+                          }}
                             className={`relative min-h-20 sm:min-h-28 p-0.5 pt-4 border rounded cursor-pointer hover:bg-blue-50 ${!isSameMonth(day, currentMonth) ? 'bg-gray-100' : 'bg-white'} ${isSelected ? 'bg-blue-50' : ''} ${isToday ? 'ring-2 ring-blue-500' : ''}`}>
                             <div className="absolute top-0.5 right-0.5 font-medium leading-none">{format(day, 'd')}</div>
                             <div className="space-y-0.5" style={spanLanes ? { marginTop: spanLanes * 16 } : undefined}>
-                              {dayJobs.slice(0, 2).map(j => <div key={j.id} onClick={e => { e.stopPropagation(); setViewingJob(j); }} className={`px-0.5 rounded truncate text-[10px] leading-tight ${jobColor(j).chip}`}>{isEstimateJob(j) ? 'Est: ' : ''}{j.customer_name || j.title}</div>)}
+                              {dayJobs.slice(0, 2).map(j => <div key={j.id} className={`px-0.5 rounded truncate text-[10px] leading-tight ${jobColor(j).chip}`}>{isEstimateJob(j) ? 'Est: ' : ''}{j.customer_name || j.title}</div>)}
                               {dayJobs.length > 2 && <div className="text-gray-500 leading-none">+{dayJobs.length - 2}</div>}
                             </div>
                           </div>
@@ -997,15 +1010,13 @@ export default function Home() {
                     </div>
                     <div className="pointer-events-none absolute inset-0 grid grid-cols-7 gap-0.5">
                       {spans.map(span => (
-                        <button
-                          type="button"
+                        <div
                           key={`${span.job.id}-${span.start}`}
-                          onClick={e => { e.stopPropagation(); setViewingJob(span.job); }}
-                          className={`pointer-events-auto z-10 mx-0.5 h-4 truncate rounded px-1 text-left text-[10px] font-medium ${scheduleBlockClass(span.job)}`}
+                          className={`pointer-events-none z-10 mx-0.5 h-4 truncate rounded px-1 text-left text-[10px] font-medium ${scheduleBlockClass(span.job)}`}
                           style={{ gridColumn: `${span.start + 1} / span ${span.length}`, gridRow: 1, alignSelf: 'start', marginTop: 18 + span.lane * 16 }}
                         >
                           {isEstimateJob(span.job) ? 'Est: ' : ''}{span.job.customer_name || span.job.address || 'Job'}
-                        </button>
+                        </div>
                       ))}
                     </div>
                   </div>
