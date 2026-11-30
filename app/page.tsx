@@ -219,6 +219,12 @@ function userTitle(email: string, nickname: string) {
   return `${USER_MARK}${email}|${nickname.trim()}`;
 }
 
+function sameEmail(a?: string, b?: string) {
+  return (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
+}
+
+let userEnsure: Promise<unknown> | null = null;
+
 const TASK_MARK = '@@task:';
 
 function packTask(text: string, creator: string, assignee: string, photos: string[] = [], audio = '') {
@@ -572,7 +578,7 @@ export default function Home() {
 
   useEffect(() => {
     if (nicknameLoaded || !session?.user?.email) return;
-    const mine = users.find(person => person.email === session.user.email);
+    const mine = users.find(person => sameEmail(person.email, session.user.email));
     if (!mine) return;
     setNicknameDraft(mine.nickname || '');
     setNicknameLoaded(true);
@@ -600,12 +606,30 @@ export default function Home() {
     const { data: todosData } = await supabase.from('todos').select('*').order('created_at', { ascending: false });
     const { data: customerData } = await supabase.from('customers').select('name, phone, address').order('name');
     const allTodos = todosData || [];
-    let people = allTodos.map(todo => userRecord(todo.title)).filter(Boolean) as { email: string; nickname: string }[];
     const email = session?.user?.email;
-    if (email && !people.some(person => person.email === email)) {
-      await supabase.from('todos').insert({ title: userTitle(email, '') });
-      people = [...people, { email, nickname: '' }];
+    const userTodos = allTodos.filter(todo => userRecord(todo.title));
+    if (email) {
+      const mine = userTodos.filter(todo => sameEmail(userRecord(todo.title)?.email, email));
+      if (mine.length > 1) {
+        const keep = mine.find(todo => userRecord(todo.title)?.nickname) || mine[0];
+        const extraIds = mine.filter(todo => todo.id !== keep.id).map(todo => todo.id);
+        if (extraIds.length) await supabase.from('todos').delete().in('id', extraIds);
+      } else if (mine.length === 0) {
+        if (!userEnsure) userEnsure = supabase.from('todos').insert({ title: userTitle(email, '') }).finally(() => { userEnsure = null; });
+        await userEnsure;
+      }
     }
+    const seenEmails = new Set<string>();
+    const people: { email: string; nickname: string }[] = [];
+    for (const todo of userTodos) {
+      const person = userRecord(todo.title);
+      if (!person?.email) continue;
+      const key = person.email.trim().toLowerCase();
+      if (seenEmails.has(key)) continue;
+      seenEmails.add(key);
+      people.push(person);
+    }
+    if (email && !people.some(person => sameEmail(person.email, email))) people.push({ email, nickname: '' });
     people.sort((a, b) => (a.nickname || a.email).localeCompare(b.nickname || b.email));
     setJobs(jobsData || []);
     setTodos(allTodos.filter(todo => !userRecord(todo.title) && !pushRecord(todo.title)));
@@ -621,7 +645,7 @@ export default function Home() {
     if (!email) return;
     const { data, error } = await supabase.from('todos').select('id, title');
     if (error) { alert(error.message); return; }
-    const mine = (data || []).find(todo => userRecord(todo.title)?.email === email);
+    const mine = (data || []).find(todo => sameEmail(userRecord(todo.title)?.email, email));
     const title = userTitle(email, nicknameDraft);
     const result = mine
       ? await supabase.from('todos').update({ title }).eq('id', mine.id)
