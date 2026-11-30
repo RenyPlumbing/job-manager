@@ -615,7 +615,7 @@ export default function Home() {
         const extraIds = mine.filter(todo => todo.id !== keep.id).map(todo => todo.id);
         if (extraIds.length) await supabase.from('todos').delete().in('id', extraIds);
       } else if (mine.length === 0) {
-        if (!userEnsure) userEnsure = supabase.from('todos').insert({ title: userTitle(email, '') }).finally(() => { userEnsure = null; });
+        if (!userEnsure) userEnsure = Promise.resolve(supabase.from('todos').insert({ title: userTitle(email, '') })).finally(() => { userEnsure = null; });
         await userEnsure;
       }
     }
