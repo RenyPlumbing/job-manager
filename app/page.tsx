@@ -1460,7 +1460,6 @@ function DetailRow({ kind, children, tall }: { kind: 'name' | 'street' | 'city' 
 function JobDetails({ job, onClose, onEdit }: { job: Job; onClose: () => void; onEdit: () => void }) {
   const email = readEmail(job.notes);
   const notes = readNotes(job.notes);
-  const address = splitAddress(job.address);
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-3" onClick={onClose}>
       <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-4" onClick={e => e.stopPropagation()}>
@@ -1470,8 +1469,7 @@ function JobDetails({ job, onClose, onEdit }: { job: Job; onClose: () => void; o
         </div>
         <div className="rounded-2xl border border-gray-400 p-3 space-y-2">
           <DetailRow kind="name">{job.customer_name || 'N/A'}</DetailRow>
-          <DetailRow kind="street">{address.street || 'N/A'}</DetailRow>
-          <DetailRow kind="city">{address.city || 'N/A'}</DetailRow>
+          <DetailRow kind="city">{(job.address || '').trim() || 'N/A'}</DetailRow>
           <DetailRow kind="phone">{job.customer_phone || 'N/A'}</DetailRow>
           <DetailRow kind="email">{email || 'N/A'}</DetailRow>
           <DetailRow kind="note" tall>{[job.description, notes].filter(Boolean).join('\n') || 'N/A'}</DetailRow>
