@@ -1610,7 +1610,7 @@ function scheduleBlockClass(job: Job) {
 }
 
 function scheduleLabel(job: Job) {
-  const label = job.address || job.customer_name || 'Job';
+  const label = job.customer_name || job.address || 'Job';
   return isEstimateJob(job) ? `Est: ${label}` : label;
 }
 
