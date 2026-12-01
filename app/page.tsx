@@ -788,10 +788,11 @@ export default function Home() {
       const { error } = await supabase.from('jobs').insert(jobData);
       if (error) { alert(error.message); return; }
     }
-    if (jobData.status !== 'event') await rememberCustomer(jobData);
+    const savedEvent = /@@event@@/.test(jobData.notes || '');
+    if (!savedEvent) await rememberCustomer(jobData);
     setShowJobModal(false);
     setEditingJob(null);
-    if (jobData.status === 'event' && jobData.scheduled_date) {
+    if (savedEvent && jobData.scheduled_date) {
       const when = new Date(jobData.scheduled_date);
       setActiveTab('calendar');
       setSelectedDate(when);
@@ -1570,7 +1571,7 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
     const data: any = {
       title: form.customer_name.trim(),
       description: form.description || null,
-      status: isEventForm ? 'event' : form.status,
+      status: isEventForm ? 'scheduled' : form.status,
       customer_name: form.customer_name || null,
       customer_phone: isEventForm ? null : (form.customer_phone || null),
       address: isEventForm ? null : (joinAddress(form.address_street, form.address_city) || null),
@@ -1591,7 +1592,7 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
     };
     if (jobDate) {
       data.scheduled_date = new Date(`${jobDate}T${jobTime || '00:00'}`).toISOString();
-      if (isEventForm) data.status = 'event';
+      if (isEventForm) data.status = 'scheduled';
       else if (data.status !== 'completed') data.status = 'scheduled';
     } else {
       data.scheduled_date = null;
