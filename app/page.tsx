@@ -511,7 +511,7 @@ function placeDayJobs(dayJobs: Job[], day: Date) {
 export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'calendar' | 'unscheduled' | 'estimates' | 'completed' | 'todos' | 'customers' | 'users' | 'estimator'>('calendar');
+  const [activeTab, setActiveTab] = useState<'calendar' | 'unscheduled' | 'estimates' | 'completed' | 'todos' | 'customers' | 'users' | 'estimator' | 'insights'>('calendar');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [users, setUsers] = useState<{ email: string; nickname: string }[]>([]);
@@ -975,7 +975,7 @@ export default function Home() {
 
       {/* Mobile-friendly nav */}
       <nav className="bg-white border-b flex overflow-x-auto px-2 sticky top-[68px] z-10">
-        {(['calendar', 'unscheduled', 'estimates', 'completed', 'todos', 'customers', 'users', 'estimator'] as const).map(tab => (
+        {(['calendar', 'unscheduled', 'estimates', 'completed', 'insights', 'todos', 'customers', 'users', 'estimator'] as const).map(tab => (
           <button key={tab} onClick={() => setActiveTab(tab)}
             className={`px-3 py-3 text-sm font-medium capitalize whitespace-nowrap flex-shrink-0 ${activeTab === tab ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600'}`}>
             {tab === 'todos' ? 'Task List' : tab}{tab === 'todos' && taskAlerts.length > 0 ? ` (${taskAlerts.length})` : ''}
@@ -1292,6 +1292,10 @@ export default function Home() {
           </div>
         )}
 
+        {activeTab === 'insights' && (
+          <InsightsChart jobs={jobs} />
+        )}
+
         {activeTab === 'estimator' && (
           <div className="bg-white p-4 sm:p-6 rounded-xl border max-w-md mx-auto">
             <h2 className="text-lg font-semibold mb-4">Estimator</h2>
@@ -1488,6 +1492,33 @@ function DetailRow({ kind, children, tall }: { kind: 'name' | 'street' | 'city' 
     <div className={`flex gap-2 ${tall ? 'items-start' : 'items-center'}`}>
       <span className={`text-gray-600 shrink-0 ${tall ? 'mt-2' : ''}`}><DetailIcon kind={kind} /></span>
       <div className={`flex-1 rounded-xl border border-gray-400 bg-white px-3 py-2.5 text-base text-gray-900 ${tall ? 'min-h-28 whitespace-pre-wrap' : ''}`}>{children || 'N/A'}</div>
+    </div>
+  );
+}
+
+function InsightsChart({ jobs }: { jobs: Job[] }) {
+  const months = Array.from({ length: 12 }, (_, index) => startOfMonth(subMonths(new Date(), 11 - index)));
+  const counts = months.map(month => jobs.filter(job => {
+    if (isEvent(job) || isEstimateJob(job) || !job.scheduled_date) return false;
+    const when = new Date(job.scheduled_date);
+    return !Number.isNaN(when.getTime()) && isSameMonth(when, month);
+  }).length);
+  const peak = Math.max(1, ...counts);
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  return (
+    <div className="bg-white rounded-xl border p-4">
+      <h2 className="text-lg font-semibold">Insights</h2>
+      <p className="text-sm text-gray-500 mt-1">Jobs scheduled each month. Estimates and events are not included.</p>
+      <p className="text-sm mt-2">Last 12 months: <span className="font-semibold">{total}</span></p>
+      <div className="mt-4 flex items-end gap-1.5 h-48">
+        {months.map((month, index) => (
+          <div key={month.toISOString()} className="flex-1 min-w-0 flex flex-col items-center justify-end h-full">
+            <div className="text-[10px] text-gray-600 mb-1">{counts[index]}</div>
+            <div className="w-full bg-blue-600 rounded-t" style={{ height: `${Math.max(counts[index] ? 8 : 2, (counts[index] / peak) * 140)}px` }} />
+            <div className="text-[10px] text-gray-500 mt-1">{format(month, month.getMonth() === 0 ? 'MMM yy' : 'MMM')}</div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
