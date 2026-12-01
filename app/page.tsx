@@ -535,6 +535,7 @@ export default function Home() {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
   const [calendarView, setCalendarView] = useState<'month' | 'week' | 'day' | 'tiles'>('month');
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const dayTap = useRef<{ time: number; key: string }>({ time: 0, key: '' });
   const [showJobModal, setShowJobModal] = useState(false);
   const [editingJob, setEditingJob] = useState<Job | null>(null);
