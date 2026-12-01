@@ -103,6 +103,7 @@ function readNotes(notes?: string) {
   return (notes || '')
     .replace(/@@invoice:(needs|sent|paid)@@\n?/g, '')
     .replace(/@@estimate:(open|needs|sent|approved)@@\n?/g, '')
+    .replace(/@@event@@\n?/g, '')
     .replace(/@@email:.*?@@\n?/g, '')
     .replace(/@@dates:.*?@@\n?/g, '')
     .replace(/@@until:\d{2}:\d{2}@@\n?/g, '')
@@ -137,25 +138,32 @@ function estimateStage(notes?: string) {
   return key === 'needs' || key === 'sent' || key === 'approved' ? key : '';
 }
 
+function isEvent(job?: { status?: string; notes?: string }) {
+  return job?.status === 'event' || /@@event@@/.test(job?.notes || '');
+}
+
 function jobColor(job?: { status?: string; notes?: string }) {
+  if (isEvent(job)) return { card: 'bg-amber-100 border-amber-400', chip: 'bg-amber-500 text-white', block: 'bg-amber-500 text-white', on: '' };
   const stage = estimateStage(job?.notes);
   if (stage) return estimateColor(stage);
   return invoiceColor(invoiceKey(job));
 }
 
-function packNotes(email: string, notes: string, invoice = '', extraDates?: string[], until?: string | null, allDay?: boolean | null, estimate?: string | null) {
+function packNotes(email: string, notes: string, invoice = '', extraDates?: string[], until?: string | null, allDay?: boolean | null, estimate?: string | null, event?: boolean | null) {
   const dates = (extraDates ?? readExtraDates(notes)).filter(Boolean);
   const end = until == null ? readUntil(notes) : until;
   const dayFlag = allDay == null ? readAllDay(notes) : allDay;
   const est = estimate == null ? readEstimate(notes) : estimate;
+  const eventFlag = event == null ? /@@event@@/.test(notes || '') : event;
   const clean = readNotes(notes).trim();
   const estTag = est === 'open' || est === 'needs' || est === 'sent' || est === 'approved' ? `@@estimate:${est}@@` : '';
-  const inv = !estTag && (invoice === 'needs' || invoice === 'sent' || invoice === 'paid') ? `@@invoice:${invoice}@@\n` : '';
+  const eventTag = !estTag && eventFlag ? '@@event@@' : '';
+  const inv = !estTag && !eventTag && (invoice === 'needs' || invoice === 'sent' || invoice === 'paid') ? `@@invoice:${invoice}@@\n` : '';
   const mail = email.trim() ? `@@email:${email.trim()}@@` : '';
   const dateTag = dates.length ? `@@dates:${dates.join('|')}@@` : '';
   const untilTag = end ? `@@until:${end}@@` : '';
   const allDayTag = dayFlag && !end ? '@@allday@@' : '';
-  const head = `${inv}${[estTag, mail, dateTag, untilTag, allDayTag].filter(Boolean).join('\n')}`.trim();
+  const head = `${inv}${[estTag, eventTag, mail, dateTag, untilTag, allDayTag].filter(Boolean).join('\n')}`.trim();
   const body = `${head}${head && clean ? '\n' : ''}${clean}`.trim();
   return body || null;
 }
@@ -566,14 +574,16 @@ export default function Home() {
         html.dark .job-card.bg-green-100, html.dark .job-card.bg-green-100 h3, html.dark .job-card.bg-green-100 p,
         html.dark .job-card.bg-sky-100, html.dark .job-card.bg-sky-100 h3, html.dark .job-card.bg-sky-100 p,
         html.dark .job-card.bg-purple-100, html.dark .job-card.bg-purple-100 h3, html.dark .job-card.bg-purple-100 p,
-        html.dark .job-card.bg-teal-100, html.dark .job-card.bg-teal-100 h3, html.dark .job-card.bg-teal-100 p { color:#111827 !important; }
+        html.dark .job-card.bg-teal-100, html.dark .job-card.bg-teal-100 h3, html.dark .job-card.bg-teal-100 p,
+        html.dark .job-card.bg-amber-100, html.dark .job-card.bg-amber-100 h3, html.dark .job-card.bg-amber-100 p { color:#111827 !important; }
         html.dark button.job-tile, html.dark button.job-tile * { color:#f8fafc !important; }
         html.dark button.job-tile.bg-orange-200, html.dark button.job-tile.bg-orange-200 *,
         html.dark button.job-tile.bg-yellow-100, html.dark button.job-tile.bg-yellow-100 *,
         html.dark button.job-tile.bg-green-100, html.dark button.job-tile.bg-green-100 *,
         html.dark button.job-tile.bg-sky-100, html.dark button.job-tile.bg-sky-100 *,
         html.dark button.job-tile.bg-purple-100, html.dark button.job-tile.bg-purple-100 *,
-        html.dark button.job-tile.bg-teal-100, html.dark button.job-tile.bg-teal-100 * { color:#111827 !important; }
+        html.dark button.job-tile.bg-teal-100, html.dark button.job-tile.bg-teal-100 *,
+        html.dark button.job-tile.bg-amber-100, html.dark button.job-tile.bg-amber-100 * { color:#111827 !important; }
       `;
       document.head.appendChild(style);
     }
@@ -778,10 +788,15 @@ export default function Home() {
       const { error } = await supabase.from('jobs').insert(jobData);
       if (error) { alert(error.message); return; }
     }
-    await rememberCustomer(jobData);
+    if (jobData.status !== 'event') await rememberCustomer(jobData);
     setShowJobModal(false);
     setEditingJob(null);
-    if (jobData.scheduled_date && jobData.status === 'scheduled') {
+    if (jobData.status === 'event' && jobData.scheduled_date) {
+      const when = new Date(jobData.scheduled_date);
+      setActiveTab('calendar');
+      setSelectedDate(when);
+      setCurrentMonth(when);
+    } else if (jobData.scheduled_date && jobData.status === 'scheduled') {
       const when = new Date(jobData.scheduled_date);
       setActiveTab('calendar');
       setSelectedDate(when);
@@ -901,7 +916,7 @@ export default function Home() {
   const monthEnd = endOfMonth(currentMonth);
   const days = eachDayOfInterval({ start: startOfWeek(monthStart, { weekStartsOn: 0 }), end: endOfWeek(monthEnd, { weekStartsOn: 0 }) });
   const customers = customerDirectory(jobs, savedCustomers);
-  const jobsOnDate = (date: Date) => jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && [job.scheduled_date, ...readExtraDates(job.notes)].some(value => value && isSameDay(new Date(value), date)));
+  const jobsOnDate = (date: Date) => jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || job.status === 'event' || isEstimateJob(job)) && [job.scheduled_date, ...readExtraDates(job.notes)].some(value => value && isSameDay(new Date(value), date)));
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -976,6 +991,7 @@ export default function Home() {
               <button type="button" onClick={() => setCalendarView('tiles')} className={`px-3 py-1.5 rounded text-sm ${calendarView === 'tiles' ? 'bg-blue-600 text-white' : 'border'}`}>Tiles</button>
               <button type="button" onClick={() => { setEditingJob(null); setShowJobModal(true); }} className="ml-auto px-3 py-1.5 rounded text-sm bg-blue-600 text-white">+ Job</button>
               <button type="button" onClick={() => { setEditingJob({ status: 'estimate' } as any); setShowJobModal(true); }} className="px-3 py-1.5 rounded text-sm border border-sky-600 text-sky-700">+ Estimate</button>
+              <button type="button" onClick={() => { setEditingJob({ status: 'event' } as any); setShowJobModal(true); }} className="px-3 py-1.5 rounded text-sm border border-amber-600 text-amber-700">+ Event</button>
             </div>
             {calendarView === 'month' ? (
             <>
@@ -1045,7 +1061,7 @@ export default function Home() {
               <div className="mt-4">
                 <h3 className="font-medium mb-2 text-sm">Jobs on {format(selectedDate, 'PPP')}</h3>
                 {jobsOnDate(selectedDate).map(job => (
-                  <JobCard key={job.id} job={job} showCompletedCheck onOpen={() => setViewingJob(job)} onToggleComplete={(done: boolean) => setJobCompleted(job.id, done)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
+                  <JobCard key={job.id} job={job} showCompletedCheck={!isEvent(job)} onOpen={() => setViewingJob(job)} onToggleComplete={(done: boolean) => setJobCompleted(job.id, done)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
                 ))}
                 {jobsOnDate(selectedDate).length === 0 && <p className="text-gray-500 text-sm">Nothing scheduled this day.</p>}
               </div>
@@ -1067,19 +1083,19 @@ export default function Home() {
               />
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).slice().sort((a, b) => new Date(a.scheduled_date || readExtraDates(a.notes)[0] || 0).getTime() - new Date(b.scheduled_date || readExtraDates(b.notes)[0] || 0).getTime()).map(job => (
+                {jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || job.status === 'event' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).slice().sort((a, b) => new Date(a.scheduled_date || readExtraDates(a.notes)[0] || 0).getTime() - new Date(b.scheduled_date || readExtraDates(b.notes)[0] || 0).getTime()).map(job => (
                   <button
                     type="button"
                     key={job.id}
                     onClick={() => setViewingJob(job)}
                     className={`job-tile text-left rounded-lg border p-3 min-h-28 ${jobColor(job).card}`}
                   >
-                    <div className="font-medium">{job.customer_name || 'No name'}</div>
-                    <div className="text-sm mt-1">{job.address || 'No address'}</div>
+                    <div className="font-medium">{job.customer_name || job.title || 'No name'}</div>
+                    {!isEvent(job) && <div className="text-sm mt-1">{job.address || 'No address'}</div>}
                     <div className="text-sm mt-1 line-clamp-3">{job.description || 'No description'}</div>
                   </button>
                 ))}
-                {jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).length === 0 && <p className="text-gray-500 text-sm col-span-2">No scheduled jobs yet.</p>}
+                {jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || job.status === 'event' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).length === 0 && <p className="text-gray-500 text-sm col-span-2">No scheduled jobs yet.</p>}
               </div>
             )}
           </div>
@@ -1091,10 +1107,10 @@ export default function Home() {
               <h2 className="text-lg font-semibold">Unscheduled Jobs</h2>
               <button type="button" onClick={() => { setEditingJob(null); setShowJobModal(true); }} className="px-3 py-1.5 rounded text-sm bg-blue-600 text-white">+ Job</button>
             </div>
-            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes)).map(job => (
+            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes) && !isEvent(j)).map(job => (
               <JobCard key={job.id} job={job} onOpen={() => setViewingJob(job)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
             ))}
-            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes)).length === 0 && <p className="text-gray-500">None yet. Leave the date blank.</p>}
+            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes) && !isEvent(j)).length === 0 && <p className="text-gray-500">None yet. Leave the date blank.</p>}
           </div>
         )}
 
@@ -1387,7 +1403,14 @@ function JobCard({ job, onEdit, onDelete, onToggleComplete, showCompletedCheck, 
   const estimate = isEstimateJob(job) ? (readEstimate(job.notes) || 'needs') : '';
   const color = jobColor(job);
   const when = [job.scheduled_date, ...readExtraDates(job.notes)].filter(Boolean);
-  const info = (
+  const event = isEvent(job);
+  const info = event ? (
+    <>
+      <h3 className="font-medium">{job.customer_name || job.title || 'Event'}</h3>
+      <p className="text-sm text-gray-700 mt-1">{job.description || 'No description'}</p>
+      {when.length > 0 && <p className="text-sm text-blue-600 mt-1">{formatJobSchedule(job)}</p>}
+    </>
+  ) : (
     <>
       <h3 className="font-medium">{job.customer_name || 'No name'}</h3>
       <p className="text-sm text-gray-700 mt-1">{job.address || 'No address'}</p>
@@ -1400,7 +1423,7 @@ function JobCard({ job, onEdit, onDelete, onToggleComplete, showCompletedCheck, 
       <div className="flex justify-between items-start gap-2">
         <div className="flex-1 min-w-0">
           {onOpen ? <button type="button" onClick={onOpen} className="w-full text-left">{info}</button> : info}
-          <ContactActions phone={job.customer_phone} address={job.address} />
+          {!event && <ContactActions phone={job.customer_phone} address={job.address} />}
           {job.photos && job.photos.length > 0 && <PhotoGallery urls={job.photos} />}
           {showCompletedCheck && (
             <label className="flex items-center gap-2 mt-3 text-sm font-medium text-gray-900">
@@ -1460,6 +1483,23 @@ function DetailRow({ kind, children, tall }: { kind: 'name' | 'street' | 'city' 
 function JobDetails({ job, onClose, onEdit }: { job: Job; onClose: () => void; onEdit: () => void }) {
   const email = readEmail(job.notes);
   const notes = readNotes(job.notes);
+  if (isEvent(job)) {
+    return (
+      <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-3" onClick={onClose}>
+        <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-4" onClick={e => e.stopPropagation()}>
+          <div className="flex justify-between items-center gap-3 mb-3">
+            <p className="text-sm text-blue-600">{formatJobSchedule(job) || 'Unscheduled'}</p>
+            <button type="button" onClick={onEdit} className="text-blue-600 shrink-0">Edit</button>
+          </div>
+          <div className="rounded-2xl border border-gray-400 p-3 space-y-2">
+            <DetailRow kind="note">{job.customer_name || job.title || 'Event'}</DetailRow>
+            <DetailRow kind="note" tall>{[job.description, notes].filter(Boolean).join('\n') || 'N/A'}</DetailRow>
+          </div>
+          <button type="button" onClick={onClose} className="mt-4 w-full border rounded py-2">Close</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-3" onClick={onClose}>
       <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-4" onClick={e => e.stopPropagation()}>
@@ -1521,21 +1561,28 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
     if (saving) return;
     setSaving(true);
     const isEstimate = job?.status === 'estimate' || !!readEstimate(job?.notes);
+    const isEventForm = job?.status === 'event' || isEvent(job);
+    if (isEventForm && !jobDate) {
+      alert('Pick a date for the event.');
+      setSaving(false);
+      return;
+    }
     const data: any = {
       title: form.customer_name.trim(),
       description: form.description || null,
-      status: form.status,
+      status: isEventForm ? 'event' : form.status,
       customer_name: form.customer_name || null,
-      customer_phone: form.customer_phone || null,
-      address: joinAddress(form.address_street, form.address_city) || null,
+      customer_phone: isEventForm ? null : (form.customer_phone || null),
+      address: isEventForm ? null : (joinAddress(form.address_street, form.address_city) || null),
       notes: packNotes(
-        form.customer_email,
+        isEventForm ? '' : form.customer_email,
         form.notes,
-        isEstimate ? '' : readInvoice(job?.notes),
+        isEstimate || isEventForm ? '' : readInvoice(job?.notes),
         jobDate ? extraDates.filter(Boolean).map(value => new Date(value).toISOString()) : [],
         jobDate && showRange && endTime ? endTime : '',
         !!(jobDate && !jobTime && !(showRange && endTime)),
         isEstimate ? (estimateStage(job?.notes) || 'open') : '',
+        isEventForm,
       ),
       estimated_hours: form.estimated_hours ? +form.estimated_hours : null,
       hourly_rate: form.hourly_rate ? +form.hourly_rate : null,
@@ -1544,7 +1591,8 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
     };
     if (jobDate) {
       data.scheduled_date = new Date(`${jobDate}T${jobTime || '00:00'}`).toISOString();
-      if (data.status !== 'completed') data.status = 'scheduled';
+      if (isEventForm) data.status = 'event';
+      else if (data.status !== 'completed') data.status = 'scheduled';
     } else {
       data.scheduled_date = null;
       if (data.status !== 'completed') data.status = 'unscheduled';
@@ -1555,17 +1603,17 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
   return (
     <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4 z-50">
       <div className="bg-white rounded-t-xl sm:rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6">
-        <h2 className="text-xl font-semibold mb-4">{(job?.status === 'estimate' || readEstimate(job?.notes)) ? (job?.id ? 'Edit Estimate' : 'New Estimate') : (job?.id ? 'Edit Job' : 'New Job')}</h2>
+        <h2 className="text-xl font-semibold mb-4">{isEvent(job) || job?.status === 'event' ? (job?.id ? 'Edit Event' : 'New Event') : (job?.status === 'estimate' || readEstimate(job?.notes)) ? (job?.id ? 'Edit Estimate' : 'New Estimate') : (job?.id ? 'Edit Job' : 'New Job')}</h2>
         <form onSubmit={handleSubmit} className="space-y-3">
           <div className="relative">
             <input
               required
-              placeholder="Customer name *"
+              placeholder={job?.status === 'event' || isEvent(job) ? 'Event name *' : 'Customer name *'}
               value={form.customer_name}
               autoComplete="off"
-              onFocus={() => setNameOpen(true)}
+              onFocus={() => { if (!(job?.status === 'event' || isEvent(job))) setNameOpen(true); }}
               onBlur={() => setTimeout(() => setNameOpen(false), 150)}
-              onChange={e => { setForm({...form, customer_name: e.target.value}); setNameOpen(true); }}
+              onChange={e => { setForm({...form, customer_name: e.target.value}); if (!(job?.status === 'event' || isEvent(job))) setNameOpen(true); }}
               className="w-full border rounded px-3 py-2"
             />
             {nameOpen && nameMatches.length > 0 && (
@@ -1598,10 +1646,14 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
               </div>
             )}
           </div>
+          {!(job?.status === 'event' || isEvent(job)) && (
+          <>
           <input placeholder="Phone" value={form.customer_phone} onChange={e => setForm({...form, customer_phone: e.target.value})} className="w-full border rounded px-3 py-2" />
           <input type="email" placeholder="Email" value={form.customer_email} onChange={e => setForm({...form, customer_email: e.target.value})} className="w-full border rounded px-3 py-2" />
           <input placeholder="Street" value={form.address_street} onChange={e => setForm({...form, address_street: e.target.value})} className="w-full border rounded px-3 py-2" />
           <input placeholder="City, State ZIP" value={form.address_city} onChange={e => setForm({...form, address_city: e.target.value})} className="w-full border rounded px-3 py-2" />
+          </>
+          )}
           <textarea placeholder="Description" value={form.description} onChange={e => setForm({...form, description: e.target.value})} className="w-full border rounded px-3 py-2" rows={2} />
           <div>
             <label className="text-sm text-gray-600">Date</label>
@@ -1644,6 +1696,7 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
 }
 
 function scheduleBlockClass(job: Job) {
+  if (isEvent(job)) return 'bg-amber-500 text-white';
   const stage = estimateStage(job.notes);
   if (stage) return estimateColor(stage).block;
   const key = invoiceKey(job);
@@ -1652,6 +1705,7 @@ function scheduleBlockClass(job: Job) {
 }
 
 function scheduleLabel(job: Job) {
+  if (isEvent(job)) return job.customer_name || job.title || 'Event';
   const label = job.customer_name || job.address || 'Job';
   return isEstimateJob(job) ? `Est: ${label}` : label;
 }
