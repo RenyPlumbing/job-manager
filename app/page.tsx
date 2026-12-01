@@ -1120,7 +1120,7 @@ export default function Home() {
             )}
             {showTaskForm && (
               <form onSubmit={e => { e.preventDefault(); addTodo(newTaskTitle, newTaskAssignee, newTaskPhotos, newTaskAudio); }} className="bg-white p-3 rounded-lg border mb-3 space-y-2">
-                <input value={newTaskTitle} onChange={e => setNewTaskTitle(e.target.value)} placeholder="Task (optional if you add a photo)" className="w-full border rounded px-3 py-2" />
+                <textarea value={newTaskTitle} onChange={e => setNewTaskTitle(e.target.value)} placeholder="Task (optional if you add a photo). Press Enter for a new line." rows={4} className="w-full border rounded px-3 py-2" />
                 <select value={newTaskAssignee} onChange={e => setNewTaskAssignee(e.target.value)} className="w-full border rounded px-3 py-2">
                   <option value="">Assign to...</option>
                   {users.map(person => (
@@ -1145,7 +1145,7 @@ export default function Home() {
                     <div className="flex-1 min-w-0">
                       {editingTodoId === todo.id ? (
                         <form onSubmit={e => { e.preventDefault(); editTodo(todo, editTaskTitle, editTaskPhotos, editTaskAudio); }} className="space-y-2">
-                          <input value={editTaskTitle} onChange={e => setEditTaskTitle(e.target.value)} placeholder="Task (optional if you add a photo)" className="border rounded px-2 py-1 w-full" />
+                          <textarea value={editTaskTitle} onChange={e => setEditTaskTitle(e.target.value)} placeholder="Task (optional if you add a photo). Press Enter for a new line." rows={4} className="border rounded px-2 py-1 w-full" />
                           <input type="file" accept="image/*" multiple onChange={e => setEditTaskPhotos(Array.from(e.target.files || []))} className="w-full text-sm" />
                           <VoiceNote audio={editTaskAudio} onChange={setEditTaskAudio} />
                           <div className="flex gap-2">
@@ -1154,7 +1154,7 @@ export default function Home() {
                           </div>
                         </form>
                       ) : (
-                        task.text ? <div className={todo.completed ? 'line-through text-gray-400' : ''}>{task.text}</div> : null
+                        task.text ? <div className={`whitespace-pre-wrap ${todo.completed ? 'line-through text-gray-400' : ''}`}>{task.text}</div> : null
                       )}
                       {task.photos.length > 0 && <PhotoGallery urls={task.photos} />}
                       {task.audio && <div className="mt-2"><VoiceNote audio={task.audio} /></div>}
