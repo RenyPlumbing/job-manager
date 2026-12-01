@@ -240,6 +240,10 @@ function joinAddress(street: string, city: string) {
   return line || place;
 }
 
+const STATE_ABBR: Record<string, string> = {
+  Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', California: 'CA', Colorado: 'CO', Connecticut: 'CT', Delaware: 'DE', Florida: 'FL', Georgia: 'GA', Hawaii: 'HI', Idaho: 'ID', Illinois: 'IL', Indiana: 'IN', Iowa: 'IA', Kansas: 'KS', Kentucky: 'KY', Louisiana: 'LA', Maine: 'ME', Maryland: 'MD', Massachusetts: 'MA', Michigan: 'MI', Minnesota: 'MN', Mississippi: 'MS', Missouri: 'MO', Montana: 'MT', Nebraska: 'NE', Nevada: 'NV', 'New Hampshire': 'NH', 'New Jersey': 'NJ', 'New Mexico': 'NM', 'New York': 'NY', 'North Carolina': 'NC', 'North Dakota': 'ND', Ohio: 'OH', Oklahoma: 'OK', Oregon: 'OR', Pennsylvania: 'PA', 'Rhode Island': 'RI', 'South Carolina': 'SC', 'South Dakota': 'SD', Tennessee: 'TN', Texas: 'TX', Utah: 'UT', Vermont: 'VT', Virginia: 'VA', Washington: 'WA', 'West Virginia': 'WV', Wisconsin: 'WI', Wyoming: 'WY', 'District of Columbia': 'DC',
+};
+
 function userTitle(email: string, nickname: string) {
   return `${USER_MARK}${email}|${nickname.trim()}`;
 }
@@ -1650,10 +1654,46 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
   const [newPhotos, setNewPhotos] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [nameOpen, setNameOpen] = useState(false);
+  const [addressOpen, setAddressOpen] = useState(false);
+  const [addressHits, setAddressHits] = useState<{ street: string; city: string; label: string }[]>([]);
   const nameQuery = form.customer_name.trim().toLowerCase();
   const nameMatches = nameQuery
     ? (customers || []).filter((customer: Customer) => customer.name.toLowerCase().includes(nameQuery)).slice(0, 8)
     : [];
+
+  useEffect(() => {
+    if (job?.status === 'event' || isEvent(job)) return;
+    const query = form.address_street.trim();
+    if (query.length < 4) {
+      setAddressHits([]);
+      return;
+    }
+    let cancel = false;
+    const timer = setTimeout(() => {
+      fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lat=29.7604&lon=-95.3698&limit=6&lang=en`)
+        .then(res => res.json())
+        .then(data => {
+          if (cancel) return;
+          const seen = new Set<string>();
+          const hits: { street: string; city: string; label: string }[] = [];
+          for (const feature of data.features || []) {
+            const place = feature.properties || {};
+            if (place.countrycode && place.countrycode !== 'US') continue;
+            const street = [place.housenumber, place.street || place.name].filter(Boolean).join(' ').trim();
+            const cityName = place.city || place.town || place.village || '';
+            const state = STATE_ABBR[place.state] || place.state || '';
+            const city = [cityName && state ? `${cityName}, ${state}` : (cityName || state), place.postcode].filter(Boolean).join(' ');
+            const label = [street, city].filter(Boolean).join(', ');
+            if (!street || seen.has(label)) continue;
+            seen.add(label);
+            hits.push({ street, city, label });
+          }
+          setAddressHits(hits);
+        })
+        .catch(() => { if (!cancel) setAddressHits([]); });
+    }, 300);
+    return () => { cancel = true; clearTimeout(timer); };
+  }, [form.address_street, job]);
 
   const handleSubmit = async (e: any) => {
     e.preventDefault();
@@ -1749,7 +1789,35 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
           <>
           <input placeholder="Phone" value={form.customer_phone} onChange={e => setForm({...form, customer_phone: e.target.value})} className="w-full border rounded px-3 py-2" />
           <input type="email" placeholder="Email" value={form.customer_email} onChange={e => setForm({...form, customer_email: e.target.value})} className="w-full border rounded px-3 py-2" />
-          <input placeholder="Street" value={form.address_street} onChange={e => setForm({...form, address_street: e.target.value})} className="w-full border rounded px-3 py-2" />
+          <div className="relative">
+            <input
+              placeholder="Street"
+              value={form.address_street}
+              autoComplete="off"
+              onFocus={() => setAddressOpen(true)}
+              onBlur={() => setTimeout(() => setAddressOpen(false), 150)}
+              onChange={e => { setForm({...form, address_street: e.target.value}); setAddressOpen(true); }}
+              className="w-full border rounded px-3 py-2"
+            />
+            {addressOpen && addressHits.length > 0 && (
+              <div className="absolute z-30 left-0 right-0 mt-1 bg-white border rounded shadow max-h-48 overflow-y-auto">
+                {addressHits.map(hit => (
+                  <button
+                    type="button"
+                    key={hit.label}
+                    className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-sm"
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => {
+                      setForm({ ...form, address_street: hit.street, address_city: hit.city || form.address_city });
+                      setAddressOpen(false);
+                    }}
+                  >
+                    {hit.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <input placeholder="City, State ZIP" value={form.address_city} onChange={e => setForm({...form, address_city: e.target.value})} className="w-full border rounded px-3 py-2" />
           </>
           )}
