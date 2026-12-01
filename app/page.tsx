@@ -511,7 +511,7 @@ function placeDayJobs(dayJobs: Job[], day: Date) {
 export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'calendar' | 'unscheduled' | 'estimates' | 'completed' | 'todos' | 'customers' | 'users' | 'estimator' | 'insights'>('calendar');
+  const [activeTab, setActiveTab] = useState<'home' | 'calendar' | 'unscheduled' | 'estimates' | 'completed' | 'todos' | 'customers' | 'users' | 'estimator' | 'insights'>('home');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [users, setUsers] = useState<{ email: string; nickname: string }[]>([]);
@@ -536,6 +536,7 @@ export default function Home() {
   const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
   const [calendarView, setCalendarView] = useState<'month' | 'week' | 'day' | 'tiles'>('month');
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const dayTap = useRef<{ time: number; key: string }>({ time: 0, key: '' });
   const [showJobModal, setShowJobModal] = useState(false);
   const [editingJob, setEditingJob] = useState<Job | null>(null);
@@ -922,10 +923,47 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b px-4 py-3 flex justify-between items-center sticky top-0 z-10">
-        <div>
-          <BrandLogo darkMode={darkMode} height={36} />
-          <p className="text-xs text-gray-500 truncate max-w-[200px] sm:max-w-none">{session.user.email}</p>
+      <header className="bg-white border-b px-3 py-3 flex justify-between items-center sticky top-0 z-10">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="relative">
+            <button type="button" aria-label="Menu" onClick={() => setNavOpen(open => !open)} className="p-2 text-gray-700">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M4 7h16M4 12h16M4 17h16" />
+              </svg>
+            </button>
+            {navOpen && (
+              <>
+                <button type="button" aria-label="Close menu" className="fixed inset-0 z-20" onClick={() => setNavOpen(false)} />
+                <div className="absolute left-0 top-11 z-30 w-48 bg-white border rounded-lg shadow overflow-hidden">
+                  {([
+                    ['home', 'Home'],
+                    ['calendar', 'Calendar'],
+                    ['unscheduled', 'Unscheduled'],
+                    ['estimates', 'Estimates'],
+                    ['completed', 'Completed'],
+                    ['insights', 'Insights'],
+                    ['todos', 'Task List'],
+                    ['customers', 'Customers'],
+                    ['users', 'Users'],
+                    ['estimator', 'Estimator'],
+                  ] as const).map(([tab, label]) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => { setActiveTab(tab); setNavOpen(false); }}
+                      className={`block w-full text-left px-3 py-2.5 text-sm ${activeTab === tab ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-800'}`}
+                    >
+                      {label}{tab === 'todos' && taskAlerts.length > 0 ? ` (${taskAlerts.length})` : ''}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+          <div className="min-w-0">
+            <BrandLogo darkMode={darkMode} height={36} />
+            <p className="text-xs text-gray-500 truncate max-w-[160px] sm:max-w-none">{session.user.email}</p>
+          </div>
         </div>
         <div className="flex items-center gap-1">
           <button type="button" aria-label="Settings" onClick={() => setSettingsOpen(open => !open)} className="p-2 text-gray-600">
@@ -973,17 +1011,20 @@ export default function Home() {
         </>
       )}
 
-      {/* Mobile-friendly nav */}
-      <nav className="bg-white border-b flex overflow-x-auto px-2 sticky top-[68px] z-10">
-        {(['calendar', 'unscheduled', 'estimates', 'completed', 'insights', 'todos', 'customers', 'users', 'estimator'] as const).map(tab => (
-          <button key={tab} onClick={() => setActiveTab(tab)}
-            className={`px-3 py-3 text-sm font-medium capitalize whitespace-nowrap flex-shrink-0 ${activeTab === tab ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600'}`}>
-            {tab === 'todos' ? 'Task List' : tab}{tab === 'todos' && taskAlerts.length > 0 ? ` (${taskAlerts.length})` : ''}
-          </button>
-        ))}
-      </nav>
-
+      {/* pages */}
       <main className="p-3 sm:p-4 max-w-7xl mx-auto pb-20">
+        {activeTab === 'home' && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-lg font-semibold mb-2">Today, {format(new Date(), 'PPP')}</h2>
+              {jobsOnDate(new Date()).filter(job => !isEvent(job)).map(job => (
+                <JobCard key={job.id} job={job} showCompletedCheck onOpen={() => setViewingJob(job)} onToggleComplete={(done: boolean) => setJobCompleted(job.id, done)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
+              ))}
+              {jobsOnDate(new Date()).filter(job => !isEvent(job)).length === 0 && <p className="text-gray-500 text-sm">Nothing scheduled today.</p>}
+            </div>
+            <InsightsChart jobs={jobs} />
+          </div>
+        )}
         {activeTab === 'calendar' && (
           <div>
             <div className="flex gap-2 mb-3 flex-wrap items-center">
