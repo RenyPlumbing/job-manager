@@ -240,9 +240,17 @@ function joinAddress(street: string, city: string) {
   return line || place;
 }
 
-const STATE_ABBR: Record<string, string> = {
-  Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', California: 'CA', Colorado: 'CO', Connecticut: 'CT', Delaware: 'DE', Florida: 'FL', Georgia: 'GA', Hawaii: 'HI', Idaho: 'ID', Illinois: 'IL', Indiana: 'IN', Iowa: 'IA', Kansas: 'KS', Kentucky: 'KY', Louisiana: 'LA', Maine: 'ME', Maryland: 'MD', Massachusetts: 'MA', Michigan: 'MI', Minnesota: 'MN', Mississippi: 'MS', Missouri: 'MO', Montana: 'MT', Nebraska: 'NE', Nevada: 'NV', 'New Hampshire': 'NH', 'New Jersey': 'NJ', 'New Mexico': 'NM', 'New York': 'NY', 'North Carolina': 'NC', 'North Dakota': 'ND', Ohio: 'OH', Oklahoma: 'OK', Oregon: 'OR', Pennsylvania: 'PA', 'Rhode Island': 'RI', 'South Carolina': 'SC', 'South Dakota': 'SD', Tennessee: 'TN', Texas: 'TX', Utah: 'UT', Vermont: 'VT', Virginia: 'VA', Washington: 'WA', 'West Virginia': 'WV', Wisconsin: 'WI', Wyoming: 'WY', 'District of Columbia': 'DC',
-};
+function parseAddressSuggestion(text: string) {
+  const cleaned = text.replace(/,?\s*USA$/i, '');
+  const parts = cleaned.split(',').map(part => part.trim()).filter(Boolean);
+  const street = parts[0] || '';
+  if (!/\d/.test(street) || !/[A-Za-z]/.test(street)) return null;
+  const cityName = parts[1] || '';
+  const state = (parts[2] || '').replace(/[^A-Za-z]/g, '');
+  const zip = (parts.find(part => /^\d{5}(?:-\d{4})?$/.test(part)) || '').trim();
+  const city = [cityName && state ? `${cityName}, ${state}` : (cityName || state), zip].filter(Boolean).join(' ');
+  return { street, city, label: [street, city].filter(Boolean).join(', ') };
+}
 
 function userTitle(email: string, nickname: string) {
   return `${USER_MARK}${email}|${nickname.trim()}`;
@@ -1664,34 +1672,34 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
   useEffect(() => {
     if (job?.status === 'event' || isEvent(job)) return;
     const query = form.address_street.trim();
-    if (query.length < 4) {
+    if (!/^\d+\s+[A-Za-z]/.test(query)) {
       setAddressHits([]);
       return;
     }
     let cancel = false;
     const timer = setTimeout(() => {
-      fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lat=29.7604&lon=-95.3698&limit=6&lang=en`)
+      const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/suggest?f=json&countryCode=USA&maxSuggestions=6&location=-95.3698,29.7604&distance=200000&text=${encodeURIComponent(query)}`;
+      fetch(url)
         .then(res => res.json())
         .then(data => {
           if (cancel) return;
+          const typedNumber = (query.match(/^\d+/) || [''])[0];
           const seen = new Set<string>();
           const hits: { street: string; city: string; label: string }[] = [];
-          for (const feature of data.features || []) {
-            const place = feature.properties || {};
-            if (place.countrycode && place.countrycode !== 'US') continue;
-            const street = [place.housenumber, place.street || place.name].filter(Boolean).join(' ').trim();
-            const cityName = place.city || place.town || place.village || '';
-            const state = STATE_ABBR[place.state] || place.state || '';
-            const city = [cityName && state ? `${cityName}, ${state}` : (cityName || state), place.postcode].filter(Boolean).join(' ');
-            const label = [street, city].filter(Boolean).join(', ');
-            if (!street || seen.has(label)) continue;
-            seen.add(label);
-            hits.push({ street, city, label });
+          for (const item of data.suggestions || []) {
+            const parsed = parseAddressSuggestion(item.text || '');
+            if (!parsed || seen.has(parsed.label)) continue;
+            if (typedNumber && !parsed.street.startsWith(typedNumber)) {
+              parsed.street = `${typedNumber} ${parsed.street}`;
+              parsed.label = [parsed.street, parsed.city].filter(Boolean).join(', ');
+            }
+            seen.add(parsed.label);
+            hits.push(parsed);
           }
           setAddressHits(hits);
         })
         .catch(() => { if (!cancel) setAddressHits([]); });
-    }, 300);
+    }, 120);
     return () => { cancel = true; clearTimeout(timer); };
   }, [form.address_street, job]);
 
@@ -1799,6 +1807,7 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
               onChange={e => { setForm({...form, address_street: e.target.value}); setAddressOpen(true); }}
               className="w-full border rounded px-3 py-2"
             />
+            {/^\d+$/.test(form.address_street.trim()) && <p className="text-xs text-gray-500 mt-1">Keep typing the street name.</p>}
             {addressOpen && addressHits.length > 0 && (
               <div className="absolute z-30 left-0 right-0 mt-1 bg-white border rounded shadow max-h-48 overflow-y-auto">
                 {addressHits.map(hit => (
