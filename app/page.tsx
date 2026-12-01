@@ -920,12 +920,24 @@ export default function Home() {
   const days = eachDayOfInterval({ start: startOfWeek(monthStart, { weekStartsOn: 0 }), end: endOfWeek(monthEnd, { weekStartsOn: 0 }) });
   const customers = customerDirectory(jobs, savedCustomers);
   const jobsOnDate = (date: Date) => jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || job.status === 'event' || isEstimateJob(job)) && [job.scheduled_date, ...readExtraDates(job.notes)].some(value => value && isSameDay(new Date(value), date)));
+  const navItems = [
+    ['home', 'Home'],
+    ['calendar', 'Calendar'],
+    ['unscheduled', 'Unscheduled'],
+    ['estimates', 'Estimates'],
+    ['completed', 'Completed'],
+    ['insights', 'Insights'],
+    ['todos', 'Task List'],
+    ['customers', 'Customers'],
+    ['users', 'Users'],
+    ['estimator', 'Estimator'],
+  ] as const;
 
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white border-b px-3 py-3 flex justify-between items-center sticky top-0 z-10">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="relative">
+          <div className="relative md:hidden">
             <button type="button" aria-label="Menu" onClick={() => setNavOpen(open => !open)} className="p-2 text-gray-700">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <path d="M4 7h16M4 12h16M4 17h16" />
@@ -935,18 +947,7 @@ export default function Home() {
               <>
                 <button type="button" aria-label="Close menu" className="fixed inset-0 z-20" onClick={() => setNavOpen(false)} />
                 <div className="absolute left-0 top-11 z-30 w-48 bg-white border rounded-lg shadow overflow-hidden">
-                  {([
-                    ['home', 'Home'],
-                    ['calendar', 'Calendar'],
-                    ['unscheduled', 'Unscheduled'],
-                    ['estimates', 'Estimates'],
-                    ['completed', 'Completed'],
-                    ['insights', 'Insights'],
-                    ['todos', 'Task List'],
-                    ['customers', 'Customers'],
-                    ['users', 'Users'],
-                    ['estimator', 'Estimator'],
-                  ] as const).map(([tab, label]) => (
+                  {navItems.map(([tab, label]) => (
                     <button
                       key={tab}
                       type="button"
@@ -1012,7 +1013,20 @@ export default function Home() {
       )}
 
       {/* pages */}
-      <main className="p-3 sm:p-4 max-w-7xl mx-auto pb-20">
+      <div className="md:flex md:items-start">
+      <aside className="hidden md:block w-52 shrink-0 sticky top-[104px] max-h-[calc(100vh-104px)] overflow-y-auto border-r bg-white">
+        {navItems.map(([tab, label]) => (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => setActiveTab(tab)}
+            className={`block w-full text-left px-4 py-2.5 text-sm ${activeTab === tab ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-800'}`}
+          >
+            {label}{tab === 'todos' && taskAlerts.length > 0 ? ` (${taskAlerts.length})` : ''}
+          </button>
+        ))}
+      </aside>
+      <main className="flex-1 min-w-0 p-3 sm:p-4 max-w-7xl pb-20">
         {activeTab === 'home' && (
           <div className="space-y-4">
             <div>
@@ -1351,6 +1365,7 @@ export default function Home() {
           </div>
         )}
       </main>
+      </div>
 
       {showJobModal && <JobModal job={editingJob} customers={customers} onClose={() => { setShowJobModal(false); setEditingJob(null); }} onSave={saveJob} defaultDate={activeTab === 'calendar' ? selectedDate : null} />}
       {taskAlerts.length > 0 && (
