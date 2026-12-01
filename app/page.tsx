@@ -990,9 +990,19 @@ export default function Home() {
               <button type="button" onClick={() => setCalendarView('week')} className={`px-3 py-1.5 rounded text-sm ${calendarView === 'week' ? 'bg-blue-600 text-white' : 'border'}`}>Week</button>
               <button type="button" onClick={() => setCalendarView('day')} className={`px-3 py-1.5 rounded text-sm ${calendarView === 'day' ? 'bg-blue-600 text-white' : 'border'}`}>Day</button>
               <button type="button" onClick={() => setCalendarView('tiles')} className={`px-3 py-1.5 rounded text-sm ${calendarView === 'tiles' ? 'bg-blue-600 text-white' : 'border'}`}>Tiles</button>
-              <button type="button" onClick={() => { setEditingJob(null); setShowJobModal(true); }} className="ml-auto px-3 py-1.5 rounded text-sm bg-blue-600 text-white">+ Job</button>
-              <button type="button" onClick={() => { setEditingJob({ status: 'estimate' } as any); setShowJobModal(true); }} className="px-3 py-1.5 rounded text-sm border border-sky-600 text-sky-700">+ Estimate</button>
-              <button type="button" onClick={() => { setEditingJob({ status: 'event' } as any); setShowJobModal(true); }} className="px-3 py-1.5 rounded text-sm border border-amber-600 text-amber-700">+ Event</button>
+              <div className="relative ml-auto">
+                <button type="button" onClick={() => setAddMenuOpen(open => !open)} className="px-3 py-1.5 rounded text-sm bg-blue-600 text-white">+ Add</button>
+                {addMenuOpen && (
+                  <>
+                    <button type="button" aria-label="Close menu" className="fixed inset-0 z-20 cursor-default" onClick={() => setAddMenuOpen(false)} />
+                    <div className="absolute right-0 mt-1 w-36 bg-white border rounded shadow z-30 overflow-hidden">
+                      <button type="button" className="block w-full text-left px-3 py-2 text-sm hover:bg-blue-50" onClick={() => { setAddMenuOpen(false); setEditingJob(null); setShowJobModal(true); }}>Job</button>
+                      <button type="button" className="block w-full text-left px-3 py-2 text-sm hover:bg-blue-50" onClick={() => { setAddMenuOpen(false); setEditingJob({ status: 'estimate' } as any); setShowJobModal(true); }}>Estimate</button>
+                      <button type="button" className="block w-full text-left px-3 py-2 text-sm hover:bg-blue-50" onClick={() => { setAddMenuOpen(false); setEditingJob({ status: 'event' } as any); setShowJobModal(true); }}>Event</button>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
             {calendarView === 'month' ? (
             <>
