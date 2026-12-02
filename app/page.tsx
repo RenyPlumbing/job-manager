@@ -104,6 +104,7 @@ function readNotes(notes?: string) {
     .replace(/@@invoice:(needs|sent|paid)@@\n?/g, '')
     .replace(/@@estimate:(open|needs|sent|approved)@@\n?/g, '')
     .replace(/@@event@@\n?/g, '')
+    .replace(/@@maint:\d+@@\n?/g, '')
     .replace(/@@email:.*?@@\n?/g, '')
     .replace(/@@dates:.*?@@\n?/g, '')
     .replace(/@@until:\d{2}:\d{2}@@\n?/g, '')
@@ -142,28 +143,48 @@ function isEvent(job?: { status?: string; notes?: string }) {
   return job?.status === 'event' || /@@event@@/.test(job?.notes || '');
 }
 
+function readMaint(notes?: string) {
+  const match = (notes || '').match(/@@maint:(\d+)@@/);
+  const months = match ? Number(match[1]) : 0;
+  return months > 0 ? months : 0;
+}
+
+function isMaintenance(job?: { notes?: string }) {
+  return readMaint(job?.notes) > 0;
+}
+
+function maintEvery(months: number) {
+  if (months === 12) return 'every year';
+  if (months === 24) return 'every 2 years';
+  if (months === 6) return 'every 6 months';
+  return `every ${months} months`;
+}
+
 function jobColor(job?: { status?: string; notes?: string }) {
+  if (isMaintenance(job)) return { card: 'bg-cyan-100 border-cyan-500', chip: 'bg-cyan-700 text-white', block: 'bg-cyan-700 text-white', on: '' };
   if (isEvent(job)) return { card: 'bg-amber-100 border-amber-400', chip: 'bg-amber-500 text-white', block: 'bg-amber-500 text-white', on: '' };
   const stage = estimateStage(job?.notes);
   if (stage) return estimateColor(stage);
   return invoiceColor(invoiceKey(job));
 }
 
-function packNotes(email: string, notes: string, invoice = '', extraDates?: string[], until?: string | null, allDay?: boolean | null, estimate?: string | null, event?: boolean | null) {
+function packNotes(email: string, notes: string, invoice = '', extraDates?: string[], until?: string | null, allDay?: boolean | null, estimate?: string | null, event?: boolean | null, maint?: number | null) {
   const dates = (extraDates ?? readExtraDates(notes)).filter(Boolean);
   const end = until == null ? readUntil(notes) : until;
   const dayFlag = allDay == null ? readAllDay(notes) : allDay;
   const est = estimate == null ? readEstimate(notes) : estimate;
   const eventFlag = event == null ? /@@event@@/.test(notes || '') : event;
+  const months = maint == null ? readMaint(notes) : maint;
   const clean = readNotes(notes).trim();
   const estTag = est === 'open' || est === 'needs' || est === 'sent' || est === 'approved' ? `@@estimate:${est}@@` : '';
   const eventTag = !estTag && eventFlag ? '@@event@@' : '';
-  const inv = !estTag && !eventTag && (invoice === 'needs' || invoice === 'sent' || invoice === 'paid') ? `@@invoice:${invoice}@@\n` : '';
+  const maintTag = !estTag && !eventTag && months > 0 ? `@@maint:${months}@@` : '';
+  const inv = !estTag && !eventTag && !maintTag && (invoice === 'needs' || invoice === 'sent' || invoice === 'paid') ? `@@invoice:${invoice}@@\n` : '';
   const mail = email.trim() ? `@@email:${email.trim()}@@` : '';
   const dateTag = dates.length ? `@@dates:${dates.join('|')}@@` : '';
   const untilTag = end ? `@@until:${end}@@` : '';
   const allDayTag = dayFlag && !end ? '@@allday@@' : '';
-  const head = `${inv}${[estTag, eventTag, mail, dateTag, untilTag, allDayTag].filter(Boolean).join('\n')}`.trim();
+  const head = `${inv}${[estTag, eventTag, maintTag, mail, dateTag, untilTag, allDayTag].filter(Boolean).join('\n')}`.trim();
   const body = `${head}${head && clean ? '\n' : ''}${clean}`.trim();
   return body || null;
 }
