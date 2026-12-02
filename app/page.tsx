@@ -105,6 +105,8 @@ function readNotes(notes?: string) {
     .replace(/@@estimate:(open|needs|sent|approved)@@\n?/g, '')
     .replace(/@@event@@\n?/g, '')
     .replace(/@@maint:\d+@@\n?/g, '')
+    .replace(/@@datalog@@\n?/g, '')
+    .replace(/@@logged:.*?@@\n?/g, '')
     .replace(/@@email:.*?@@\n?/g, '')
     .replace(/@@dates:.*?@@\n?/g, '')
     .replace(/@@until:\d{2}:\d{2}@@\n?/g, '')
@@ -149,8 +151,17 @@ function readMaint(notes?: string) {
   return months > 0 ? months : 0;
 }
 
+function isDataLog(job?: { notes?: string }) {
+  return /@@datalog@@/.test(job?.notes || '');
+}
+
 function isMaintenance(job?: { notes?: string }) {
   return readMaint(job?.notes) > 0;
+}
+
+function readLogged(notes?: string) {
+  const match = (notes || '').match(/@@logged:(.*?)@@/);
+  return match ? match[1] : '';
 }
 
 function maintEvery(months: number) {
@@ -544,7 +555,7 @@ function placeDayJobs(dayJobs: Job[], day: Date) {
 export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'home' | 'calendar' | 'unscheduled' | 'estimates' | 'completed' | 'todos' | 'customers' | 'users' | 'estimator' | 'insights' | 'maintenance'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'calendar' | 'unscheduled' | 'estimates' | 'data' | 'completed' | 'todos' | 'customers' | 'users' | 'estimator' | 'insights' | 'maintenance'>('home');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [users, setUsers] = useState<{ email: string; nickname: string }[]>([]);
@@ -873,8 +884,42 @@ export default function Home() {
   }
 
   async function setEstimate(job: Job, estimate: string) {
+    if (estimate === 'approved') {
+      await approveEstimate(job);
+      return;
+    }
     const { error } = await supabase.from('jobs').update({ notes: packNotes(readEmail(job.notes), job.notes || '', '', undefined, undefined, undefined, estimate) }).eq('id', job.id);
     if (error) { alert(error.message); return; }
+    await fetchData();
+  }
+
+  async function approveEstimate(job: Job) {
+    const saved = packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, '', false, 0);
+    const logNotes = [`@@datalog@@`, `@@logged:${new Date().toISOString()}@@`, saved || ''].filter(Boolean).join('\n');
+    const { error: logError } = await supabase.from('jobs').insert({
+      title: job.title || job.customer_name || 'Estimate',
+      description: job.description || null,
+      customer_name: job.customer_name || null,
+      customer_phone: job.customer_phone || null,
+      address: job.address || null,
+      status: 'unscheduled',
+      scheduled_date: null,
+      notes: logNotes,
+      estimated_hours: job.estimated_hours || null,
+      hourly_rate: job.hourly_rate || null,
+      material_cost: job.material_cost || null,
+      markup_percent: job.markup_percent || null,
+      total_estimate: job.total_estimate || null,
+      photos: job.photos || [],
+    });
+    if (logError) { alert(logError.message); return; }
+    const { error } = await supabase.from('jobs').update({
+      status: 'unscheduled',
+      scheduled_date: null,
+      notes: packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, '', false, 0),
+    }).eq('id', job.id);
+    if (error) { alert(error.message); return; }
+    setActiveTab('unscheduled');
     await fetchData();
   }
 
@@ -993,6 +1038,7 @@ export default function Home() {
     ['calendar', 'Calendar'],
     ['unscheduled', 'Unscheduled'],
     ['estimates', 'Estimates'],
+    ['data', 'Data'],
     ['completed', 'Completed'],
     ['insights', 'Insights'],
     ['todos', 'Task List'],
@@ -1106,6 +1152,7 @@ export default function Home() {
               {jobsOnDate(new Date()).filter(job => !isEvent(job)).length === 0 && <p className="text-gray-500 text-sm">Nothing scheduled today.</p>}
             </div>
             <InsightsChart jobs={jobs} />
+            <ConversionInsight jobs={jobs} />
           </div>
         )}
         {activeTab === 'calendar' && (
@@ -1243,10 +1290,10 @@ export default function Home() {
               <h2 className="text-lg font-semibold">Unscheduled Jobs</h2>
               <button type="button" onClick={() => { setEditingJob(null); setShowJobModal(true); }} className="px-3 py-1.5 rounded text-sm bg-blue-600 text-white">+ Job</button>
             </div>
-            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes) && !isEvent(j)).map(job => (
+            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes) && !isEvent(j) && !isDataLog(j) && !isMaintenance(j)).map(job => (
               <JobCard key={job.id} job={job} onOpen={() => setViewingJob(job)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
             ))}
-            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes) && !isEvent(j)).length === 0 && <p className="text-gray-500">None yet. Leave the date blank.</p>}
+            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes) && !isEvent(j) && !isDataLog(j) && !isMaintenance(j)).length === 0 && <p className="text-gray-500">None yet. Leave the date blank.</p>}
           </div>
         )}
 
@@ -1257,10 +1304,28 @@ export default function Home() {
                 <button key={key} type="button" onClick={() => setEstimateFilter(key)} className={`px-3 py-1.5 rounded text-sm ${estimateFilter === key ? 'bg-sky-600 text-white' : 'border'}`}>{label}</button>
               ))}
             </div>
-            {jobs.filter(job => !!estimateStage(job.notes) && (estimateFilter === 'all' || estimateStage(job.notes) === estimateFilter)).map(job => (
+            {jobs.filter(job => !!estimateStage(job.notes) && !isDataLog(job) && (estimateFilter === 'all' || estimateStage(job.notes) === estimateFilter)).map(job => (
               <JobCard key={job.id} job={job} onEstimate={(estimate: string) => setEstimate(job, estimate)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
             ))}
-            {jobs.filter(job => !!estimateStage(job.notes) && (estimateFilter === 'all' || estimateStage(job.notes) === estimateFilter)).length === 0 && <p className="text-gray-500">None yet. Check Completed on a calendar estimate.</p>}
+            {jobs.filter(job => !!estimateStage(job.notes) && !isDataLog(job) && (estimateFilter === 'all' || estimateStage(job.notes) === estimateFilter)).length === 0 && <p className="text-gray-500">None yet. Check Completed on a calendar estimate.</p>}
+          </div>
+        )}
+
+        {activeTab === 'data' && (
+          <div>
+            <h2 className="text-lg font-semibold mb-1">Data</h2>
+            <p className="text-sm text-gray-500 mb-3">A saved copy of each estimate after it is approved and turned into a job.</p>
+            {jobs.filter(isDataLog).slice().sort((a, b) => readLogged(b.notes).localeCompare(readLogged(a.notes))).map(job => (
+              <div key={job.id} className="bg-white rounded-lg border p-3 mb-3">
+                <div className="font-medium">{job.customer_name || 'No customer'}</div>
+                {job.address && <div className="text-sm text-gray-700 mt-1 whitespace-pre-wrap">{job.address}</div>}
+                {job.description && <div className="text-sm text-gray-700 mt-1">{job.description}</div>}
+                {job.total_estimate != null && <div className="text-sm mt-1">Estimate: ${Number(job.total_estimate).toFixed(2)}</div>}
+                <div className="text-sm text-gray-500 mt-1">Approved {readLogged(job.notes) ? format(new Date(readLogged(job.notes)), 'PPP') : ''}</div>
+                <button type="button" onClick={() => deleteJob(job.id)} className="text-red-500 text-sm mt-2">Delete</button>
+              </div>
+            ))}
+            {jobs.filter(isDataLog).length === 0 && <p className="text-gray-500 text-sm">None yet. Approve an estimate and it will be saved here.</p>}
           </div>
         )}
 
@@ -1372,8 +1437,8 @@ export default function Home() {
                       <p>Address: {customer.address || 'None'}</p>
                       <ContactActions phone={customer.phone} address={customer.address} />
                       <h4 className="font-medium pt-2">Jobs</h4>
-                      {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key).length === 0 && <p className="text-gray-500">No jobs yet.</p>}
-                      {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key).map(job => (
+                      {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key && !isDataLog(job)).length === 0 && <p className="text-gray-500">No jobs yet.</p>}
+                      {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key && !isDataLog(job)).map(job => (
                         <button
                           type="button"
                           key={job.id}
@@ -1421,7 +1486,10 @@ export default function Home() {
         )}
 
         {activeTab === 'insights' && (
-          <InsightsChart jobs={jobs} />
+          <div className="space-y-4">
+            <InsightsChart jobs={jobs} />
+            <ConversionInsight jobs={jobs} />
+          </div>
         )}
 
         {activeTab === 'estimator' && (
@@ -1865,6 +1933,21 @@ function InsightsChart({ jobs }: { jobs: Job[] }) {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function ConversionInsight({ jobs }: { jobs: Job[] }) {
+  const approved = jobs.filter(isDataLog).length;
+  const stillOpen = jobs.filter(job => isEstimateJob(job) && !isDataLog(job)).length;
+  const total = approved + stillOpen;
+  const rate = total ? Math.round((approved / total) * 100) : 0;
+  return (
+    <div className="bg-white rounded-xl border p-4">
+      <h2 className="text-lg font-semibold">Estimate conversion</h2>
+      <p className="text-sm text-gray-500 mt-1">Approved estimates that became jobs, out of the estimates still on file.</p>
+      <p className="text-3xl font-semibold mt-3">{total ? `${rate}%` : '—'}</p>
+      <p className="text-sm mt-1">{approved} of {total} became jobs</p>
     </div>
   );
 }
