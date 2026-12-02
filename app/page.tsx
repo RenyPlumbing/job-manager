@@ -20,6 +20,7 @@ type Job = {
   material_cost?: number;
   markup_percent?: number;
   total_estimate?: number;
+  updated_at?: string;
 };
 
 type Todo = {
@@ -107,6 +108,7 @@ function readNotes(notes?: string) {
     .replace(/@@maint:\d+@@\n?/g, '')
     .replace(/@@datalog@@\n?/g, '')
     .replace(/@@logged:.*?@@\n?/g, '')
+    .replace(/@@source:.*?@@\n?/g, '')
     .replace(/@@email:.*?@@\n?/g, '')
     .replace(/@@dates:.*?@@\n?/g, '')
     .replace(/@@until:\d{2}:\d{2}@@\n?/g, '')
@@ -293,6 +295,7 @@ function sameEmail(a?: string, b?: string) {
 }
 
 let userEnsure: Promise<unknown> | null = null;
+let convertingEstimates = false;
 
 const TASK_MARK = '@@task:';
 
@@ -712,6 +715,8 @@ export default function Home() {
     setSavedCustomers(customerData || []);
     setLoading(false);
     if (email) notifyAssignedTasks(allTodos, email, setTaskAlerts);
+    const waiting = (jobsData || []).filter((job: Job) => estimateStage(job.notes) === 'approved' && !isDataLog(job));
+    if (waiting.length) convertExistingApproved(waiting);
   }
 
   async function saveNickname() {
@@ -893,34 +898,52 @@ export default function Home() {
     await fetchData();
   }
 
-  async function approveEstimate(job: Job) {
-    const saved = packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, '', false, 0);
-    const logNotes = [`@@datalog@@`, `@@logged:${new Date().toISOString()}@@`, saved || ''].filter(Boolean).join('\n');
-    const { error: logError } = await supabase.from('jobs').insert({
-      title: job.title || job.customer_name || 'Estimate',
-      description: job.description || null,
-      customer_name: job.customer_name || null,
-      customer_phone: job.customer_phone || null,
-      address: job.address || null,
-      status: 'unscheduled',
-      scheduled_date: null,
-      notes: logNotes,
-      estimated_hours: job.estimated_hours || null,
-      hourly_rate: job.hourly_rate || null,
-      material_cost: job.material_cost || null,
-      markup_percent: job.markup_percent || null,
-      total_estimate: job.total_estimate || null,
-      photos: job.photos || [],
-    });
-    if (logError) { alert(logError.message); return; }
+  async function approveEstimate(job: Job, quiet = false) {
+    const source = `@@source:${job.id}@@`;
+    const { data: existing, error: findError } = await supabase.from('jobs').select('id').like('notes', `%${source}%`);
+    if (findError) { alert(findError.message); return; }
+    if (!existing?.length) {
+      const saved = packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, '', false, 0);
+      const logNotes = [`@@datalog@@`, `@@logged:${job.updated_at || new Date().toISOString()}@@`, source, saved || ''].filter(Boolean).join('\n');
+      const { error: logError } = await supabase.from('jobs').insert({
+        title: job.title || job.customer_name || 'Estimate',
+        description: job.description || null,
+        customer_name: job.customer_name || null,
+        customer_phone: job.customer_phone || null,
+        address: job.address || null,
+        status: 'unscheduled',
+        scheduled_date: null,
+        notes: logNotes,
+        estimated_hours: job.estimated_hours || null,
+        hourly_rate: job.hourly_rate || null,
+        material_cost: job.material_cost || null,
+        markup_percent: job.markup_percent || null,
+        total_estimate: job.total_estimate || null,
+        photos: job.photos || [],
+      });
+      if (logError) { alert(logError.message); return; }
+    }
     const { error } = await supabase.from('jobs').update({
       status: 'unscheduled',
       scheduled_date: null,
       notes: packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, '', false, 0),
     }).eq('id', job.id);
     if (error) { alert(error.message); return; }
-    setActiveTab('unscheduled');
-    await fetchData();
+    if (!quiet) {
+      setActiveTab('unscheduled');
+      await fetchData();
+    }
+  }
+
+  async function convertExistingApproved(list: Job[]) {
+    if (convertingEstimates) return;
+    convertingEstimates = true;
+    try {
+      for (const job of list) await approveEstimate(job, true);
+      await fetchData();
+    } finally {
+      convertingEstimates = false;
+    }
   }
 
   async function deleteJob(id: string) {
