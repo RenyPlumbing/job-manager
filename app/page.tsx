@@ -549,7 +549,6 @@ export default function Home() {
   const [openCustomer, setOpenCustomer] = useState<string | null>(null);
   const [invoiceFilter, setInvoiceFilter] = useState<'all' | 'needs' | 'sent' | 'paid'>('all');
   const [estimateFilter, setEstimateFilter] = useState<'all' | 'needs' | 'sent' | 'scheduled' | 'approved'>('all');
-  const [jobListFilter, setJobListFilter] = useState<'unscheduled' | 'scheduled'>('unscheduled');
   const [loading, setLoading] = useState(true);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
@@ -1056,7 +1055,7 @@ export default function Home() {
         {(['calendar', 'unscheduled', 'estimates', 'completed', 'insights', 'todos', 'customers', 'maintenance', 'users'] as const).map(tab => (
           <button key={tab} onClick={() => setActiveTab(tab)}
             className={`px-3 py-3 text-sm font-medium capitalize whitespace-nowrap flex-shrink-0 ${activeTab === tab ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600'}`}>
-            {tab === 'todos' ? 'Task List' : tab === 'unscheduled' ? 'Jobs' : tab}{tab === 'todos' && taskAlerts.length > 0 ? ` (${taskAlerts.length})` : ''}
+            {tab === 'todos' ? 'Task List' : tab}{tab === 'todos' && taskAlerts.length > 0 ? ` (${taskAlerts.length})` : ''}
           </button>
         ))}
       </nav>
@@ -1183,18 +1182,13 @@ export default function Home() {
         {activeTab === 'unscheduled' && (
           <div>
             <div className="flex justify-between items-center mb-3">
-              <h2 className="text-lg font-semibold">Jobs</h2>
+              <h2 className="text-lg font-semibold">Unscheduled Jobs</h2>
               <button type="button" onClick={() => { setEditingJob(null); setShowJobModal(true); }} className="px-3 py-1.5 rounded text-sm bg-blue-600 text-white">+ Job</button>
             </div>
-            <div className="flex gap-2 mb-3 flex-wrap">
-              {([['unscheduled', 'Unscheduled'], ['scheduled', 'Scheduled']] as const).map(([key, label]) => (
-                <button key={key} type="button" onClick={() => setJobListFilter(key)} className={`px-3 py-1.5 rounded text-sm ${jobListFilter === key ? 'bg-blue-600 text-white' : 'border'}`}>{label}</button>
-              ))}
-            </div>
-            {jobs.filter(job => !estimateStage(job.notes) && !isDataLog(job) && !isMaintenance(job) && (jobListFilter === 'scheduled' ? job.status === 'scheduled' : job.status === 'unscheduled')).map(job => (
+            {jobs.filter(job => job.status === 'unscheduled' && !estimateStage(job.notes) && !isDataLog(job) && !isMaintenance(job)).map(job => (
               <JobCard key={job.id} job={job} onOpen={() => setViewingJob(job)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
             ))}
-            {jobs.filter(job => !estimateStage(job.notes) && !isDataLog(job) && !isMaintenance(job) && (jobListFilter === 'scheduled' ? job.status === 'scheduled' : job.status === 'unscheduled')).length === 0 && <p className="text-gray-500">{jobListFilter === 'scheduled' ? 'None yet. Add a date to a job.' : 'None yet. Leave the date blank.'}</p>}
+            {jobs.filter(job => job.status === 'unscheduled' && !estimateStage(job.notes) && !isDataLog(job) && !isMaintenance(job)).length === 0 && <p className="text-gray-500">None yet. Leave the date blank.</p>}
           </div>
         )}
 
