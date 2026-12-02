@@ -107,7 +107,9 @@ function readNotes(notes?: string) {
     .replace(/@@dates:.*?@@\n?/g, '')
     .replace(/@@until:\d{2}:\d{2}@@\n?/g, '')
     .replace(/@@allday@@\n?/g, '')
-    .replace(/@@maint:\d+@@\n?/g, '');
+    .replace(/@@maint:\d+@@\n?/g, '')
+    .replace(/@@source:.*?@@\n?/g, '')
+    .replace(/@@jobmade@@\n?/g, '');
 }
 
 function invoiceKey(job?: { status?: string; notes?: string }) {
@@ -820,8 +822,48 @@ export default function Home() {
   }
 
   async function setEstimate(job: Job, estimate: string) {
+    if (estimate === 'approved') {
+      await approveEstimate(job);
+      return;
+    }
     const { error } = await supabase.from('jobs').update({ notes: packNotes(readEmail(job.notes), job.notes || '', '', undefined, undefined, undefined, estimate) }).eq('id', job.id);
     if (error) { alert(error.message); return; }
+    await fetchData();
+  }
+
+  async function approveEstimate(job: Job) {
+    const source = `@@source:${job.id}@@`;
+    if (!/@@jobmade@@/.test(job.notes || '')) {
+      const { data: existing, error: findError } = await supabase.from('jobs').select('id').like('notes', `%${source}%`);
+      if (findError) { alert(findError.message); return; }
+      if (!existing?.length) {
+        const saved = packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, '', 0);
+        const { error: logError } = await supabase.from('jobs').insert({
+          title: job.customer_name || job.title || 'Job',
+          description: job.description || null,
+          customer_name: job.customer_name || null,
+          customer_phone: job.customer_phone || null,
+          address: job.address || null,
+          status: 'unscheduled',
+          scheduled_date: null,
+          notes: [source, saved || ''].filter(Boolean).join('\n'),
+          estimated_hours: job.estimated_hours || null,
+          hourly_rate: job.hourly_rate || null,
+          material_cost: job.material_cost || null,
+          markup_percent: job.markup_percent || null,
+          photos: job.photos || [],
+        });
+        if (logError) { alert(logError.message); return; }
+      }
+    }
+    const kept = packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, 'approved', 0) || '';
+    const { error } = await supabase.from('jobs').update({
+      status: 'estimate',
+      scheduled_date: null,
+      notes: kept.includes('@@jobmade@@') ? kept : `${kept}\n@@jobmade@@`.trim(),
+    }).eq('id', job.id);
+    if (error) { alert(error.message); return; }
+    setEstimateFilter('approved');
     await fetchData();
   }
 
@@ -934,7 +976,7 @@ export default function Home() {
   const monthEnd = endOfMonth(currentMonth);
   const days = eachDayOfInterval({ start: startOfWeek(monthStart, { weekStartsOn: 0 }), end: endOfWeek(monthEnd, { weekStartsOn: 0 }) });
   const customers = customerDirectory(jobs, savedCustomers);
-  const jobsOnDate = (date: Date) => jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && [job.scheduled_date, ...readExtraDates(job.notes)].some(value => value && isSameDay(new Date(value), date)));
+  const jobsOnDate = (date: Date) => jobs.filter(job => estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && [job.scheduled_date, ...readExtraDates(job.notes)].some(value => value && isSameDay(new Date(value), date)));
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -1099,7 +1141,7 @@ export default function Home() {
               />
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).slice().sort((a, b) => new Date(a.scheduled_date || readExtraDates(a.notes)[0] || 0).getTime() - new Date(b.scheduled_date || readExtraDates(b.notes)[0] || 0).getTime()).map(job => (
+                {jobs.filter(job => estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).slice().sort((a, b) => new Date(a.scheduled_date || readExtraDates(a.notes)[0] || 0).getTime() - new Date(b.scheduled_date || readExtraDates(b.notes)[0] || 0).getTime()).map(job => (
                   <button
                     type="button"
                     key={job.id}
@@ -1111,7 +1153,7 @@ export default function Home() {
                     <div className="text-sm mt-1 line-clamp-3">{job.description || 'No description'}</div>
                   </button>
                 ))}
-                {jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).length === 0 && <p className="text-gray-500 text-sm col-span-2">No scheduled jobs yet.</p>}
+                {jobs.filter(job => estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).length === 0 && <p className="text-gray-500 text-sm col-span-2">No scheduled jobs yet.</p>}
               </div>
             )}
           </div>
@@ -1137,10 +1179,20 @@ export default function Home() {
                 <button key={key} type="button" onClick={() => setEstimateFilter(key)} className={`px-3 py-1.5 rounded text-sm ${estimateFilter === key ? 'bg-sky-600 text-white' : 'border'}`}>{label}</button>
               ))}
             </div>
-            {jobs.filter(job => !!estimateStage(job.notes) && (estimateFilter === 'all' || estimateStage(job.notes) === estimateFilter)).map(job => (
+            {jobs.filter(job => {
+              const stage = estimateStage(job.notes);
+              if (!stage) return false;
+              if (estimateFilter === 'all') return stage !== 'approved';
+              return stage === estimateFilter;
+            }).map(job => (
               <JobCard key={job.id} job={job} onEstimate={(estimate: string) => setEstimate(job, estimate)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
             ))}
-            {jobs.filter(job => !!estimateStage(job.notes) && (estimateFilter === 'all' || estimateStage(job.notes) === estimateFilter)).length === 0 && <p className="text-gray-500">None yet. Check Completed on a calendar estimate.</p>}
+            {jobs.filter(job => {
+              const stage = estimateStage(job.notes);
+              if (!stage) return false;
+              if (estimateFilter === 'all') return stage !== 'approved';
+              return stage === estimateFilter;
+            }).length === 0 && <p className="text-gray-500">None yet. Check Completed on a calendar estimate.</p>}
           </div>
         )}
 
@@ -1152,10 +1204,20 @@ export default function Home() {
                 <button key={key} type="button" onClick={() => setInvoiceFilter(key)} className={`px-3 py-1.5 rounded text-sm ${invoiceFilter === key ? 'bg-blue-600 text-white' : 'border'}`}>{label}</button>
               ))}
             </div>
-            {jobs.filter(job => job.status === 'completed' && (invoiceFilter === 'all' || (readInvoice(job.notes) || 'needs') === invoiceFilter)).map(job => (
+            {jobs.filter(job => {
+              if (job.status !== 'completed') return false;
+              const key = readInvoice(job.notes) || 'needs';
+              if (invoiceFilter === 'all') return key !== 'paid';
+              return key === invoiceFilter;
+            }).map(job => (
               <JobCard key={job.id} job={job} onInvoice={(invoice: string) => setInvoice(job, invoice)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
             ))}
-            {jobs.filter(job => job.status === 'completed' && (invoiceFilter === 'all' || (readInvoice(job.notes) || 'needs') === invoiceFilter)).length === 0 && <p className="text-gray-500">None yet</p>}
+            {jobs.filter(job => {
+              if (job.status !== 'completed') return false;
+              const key = readInvoice(job.notes) || 'needs';
+              if (invoiceFilter === 'all') return key !== 'paid';
+              return key === invoiceFilter;
+            }).length === 0 && <p className="text-gray-500">None yet</p>}
           </div>
         )}
 
