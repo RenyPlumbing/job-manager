@@ -1196,10 +1196,12 @@ export default function Home() {
                     {customer.name}
                   </button>
                   {open && (
-                    <div className="px-3 pb-3 text-sm text-gray-700 space-y-1">
-                      <p>Phone: {customer.phone || 'None'}</p>
-                      <p>Email: {customer.email || 'None'}</p>
-                      <p>Address: {customer.address || 'None'}</p>
+                    <div className="px-3 pb-3 text-sm">
+                      <div className="rounded-2xl border border-gray-400 p-3 space-y-2">
+                        <DetailRow kind="city">{customer.address || 'N/A'}</DetailRow>
+                        <DetailRow kind="phone">{customer.phone || 'N/A'}</DetailRow>
+                        <DetailRow kind="email">{customer.email || 'N/A'}</DetailRow>
+                      </div>
                       <ContactActions phone={customer.phone} address={customer.address} />
                       <h4 className="font-medium pt-2">Jobs</h4>
                       {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key).length === 0 && <p className="text-gray-500">No jobs yet.</p>}
@@ -1420,26 +1422,60 @@ function JobCard({ job, onEdit, onDelete, onToggleComplete, showCompletedCheck, 
   );
 }
 
+function splitAddress(address?: string) {
+  const raw = (address || '').trim();
+  if (!raw) return { street: '', city: '' };
+  const lines = raw.split(/\n+/).map(part => part.trim()).filter(Boolean);
+  if (lines.length > 1) return { street: lines[0], city: lines.slice(1).join(', ') };
+  const comma = raw.indexOf(',');
+  if (comma > 0) return { street: raw.slice(0, comma).trim(), city: raw.slice(comma + 1).trim() };
+  return { street: raw, city: '' };
+}
+
+function joinAddress(street: string, city: string) {
+  const line = street.trim();
+  const place = city.trim();
+  if (line && place) return `${line}\n${place}`;
+  return line || place;
+}
+
+function DetailIcon({ kind }: { kind: 'name' | 'street' | 'city' | 'phone' | 'email' | 'note' }) {
+  const common = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  if (kind === 'name') return <svg {...common}><circle cx="12" cy="8" r="3.2" /><path d="M5 19c1.4-3 3.8-4.5 7-4.5S17.6 16 19 19" /></svg>;
+  if (kind === 'street') return <svg {...common}><path d="M4 11.5 12 4l8 7.5" /><path d="M7 10.5V20h10v-9.5" /></svg>;
+  if (kind === 'city') return <svg {...common}><path d="M12 21s6-5.2 6-10a6 6 0 1 0-12 0c0 4.8 6 10 6 10z" /><circle cx="12" cy="11" r="2" /></svg>;
+  if (kind === 'phone') return <svg {...common}><rect x="8" y="2.5" width="8" height="19" rx="2" /><path d="M11 18.5h2" /></svg>;
+  if (kind === 'email') return <svg {...common}><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="m4 7 8 6 8-6" /></svg>;
+  return <svg {...common}><path d="M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 20V5A1.5 1.5 0 0 1 7 3.5z" /><path d="M14 3.5V8h4.5M8 12h8M8 16h6" /></svg>;
+}
+
+function DetailRow({ kind, children, tall }: { kind: 'name' | 'street' | 'city' | 'phone' | 'email' | 'note'; children: string; tall?: boolean }) {
+  return (
+    <div className={`flex gap-2 ${tall ? 'items-start' : 'items-center'}`}>
+      <span className={`text-gray-600 shrink-0 ${tall ? 'mt-2' : ''}`}><DetailIcon kind={kind} /></span>
+      <div className={`flex-1 rounded-xl border border-gray-400 bg-white px-3 py-2.5 text-base text-gray-900 ${tall ? 'min-h-28 whitespace-pre-wrap' : ''}`}>{children || 'N/A'}</div>
+    </div>
+  );
+}
+
 function JobDetails({ job, onClose, onEdit }: { job: Job; onClose: () => void; onEdit: () => void }) {
   const email = readEmail(job.notes);
   const notes = readNotes(job.notes);
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-3" onClick={onClose}>
-      <div className="bg-white rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-4" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-between items-start gap-3">
-          <h2 className="text-lg font-semibold">{job.customer_name || 'No customer'}</h2>
+      <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-4" onClick={e => e.stopPropagation()}>
+        <div className="flex justify-between items-center gap-3 mb-3">
+          <p className="text-sm text-blue-600">{formatJobSchedule(job) || 'Unscheduled'}</p>
           <button type="button" onClick={onEdit} className="text-blue-600 shrink-0">Edit</button>
         </div>
-        <div className="mt-3 text-sm text-gray-700 space-y-1">
-          <p>Name: {job.customer_name || 'None'}</p>
-          <p>Address: {job.address || 'None'}</p>
-          <p>Description: {job.description || 'None'}</p>
-          <p>Phone: {job.customer_phone || 'None'}</p>
-          <p>Email: {email || 'None'}</p>
-          <p className="text-blue-600">{formatJobSchedule(job) || 'Unscheduled'}</p>
+        <div className="rounded-2xl border border-gray-400 p-3 space-y-2">
+          <DetailRow kind="name">{job.customer_name || 'N/A'}</DetailRow>
+          <DetailRow kind="city">{(job.address || '').trim() || 'N/A'}</DetailRow>
+          <DetailRow kind="phone">{job.customer_phone || 'N/A'}</DetailRow>
+          <DetailRow kind="email">{email || 'N/A'}</DetailRow>
+          <DetailRow kind="note" tall>{[job.description, notes].filter(Boolean).join('\n') || 'N/A'}</DetailRow>
         </div>
         <ContactActions phone={job.customer_phone} address={job.address} />
-        {notes && <p className="mt-3 text-sm whitespace-pre-wrap">{notes}</p>}
         {job.photos && job.photos.length > 0 && <PhotoGallery urls={job.photos} />}
         <button type="button" onClick={onClose} className="mt-4 w-full border rounded py-2">Close</button>
       </div>
@@ -1466,7 +1502,9 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
   const [endTime, setEndTime] = useState(readUntil(job?.notes));
   const [showRange, setShowRange] = useState(!!readUntil(job?.notes));
   const [extraDates, setExtraDates] = useState<string[]>(() => readExtraDates(job?.notes).map(value => toLocalInput(value)));
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => {
+    const address = splitAddress(job?.address);
+    return {
     title: job?.title || '',
     description: job?.description || '',
     status: job?.status || 'unscheduled',
@@ -1474,12 +1512,14 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
     customer_name: job?.customer_name || '',
     customer_phone: job?.customer_phone || '',
     customer_email: readEmail(job?.notes),
-    address: job?.address || '',
+    address_street: address.street,
+    address_city: address.city,
     notes: readNotes(job?.notes),
     estimated_hours: job?.estimated_hours || '',
     hourly_rate: job?.hourly_rate || '',
     material_cost: job?.material_cost || '',
     markup_percent: job?.markup_percent || 20,
+    };
   });
   const [newPhotos, setNewPhotos] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
@@ -1492,7 +1532,7 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
     : [];
 
   useEffect(() => {
-    const query = form.address.trim();
+    const query = form.address_street.trim();
     if (!/^\d+\s+[A-Za-z]/.test(query)) {
       setAddressHits([]);
       return;
@@ -1522,7 +1562,7 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
         .catch(() => { if (!cancel) setAddressHits([]); });
     }, 120);
     return () => { cancel = true; clearTimeout(timer); };
-  }, [form.address]);
+  }, [form.address_street]);
 
   const handleSubmit = async (e: any) => {
     e.preventDefault();
@@ -1535,7 +1575,7 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
       status: form.status,
       customer_name: form.customer_name || null,
       customer_phone: form.customer_phone || null,
-      address: form.address || null,
+      address: joinAddress(form.address_street, form.address_city) || null,
       notes: packNotes(
         form.customer_email,
         form.notes,
@@ -1585,12 +1625,14 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
                     className="block w-full text-left px-3 py-2 hover:bg-blue-50"
                     onMouseDown={e => e.preventDefault()}
                     onClick={() => {
+                      const picked = splitAddress(customer.address);
                       setForm({
                         ...form,
                         customer_name: customer.name,
                         customer_phone: customer.phone || '',
                         customer_email: customer.email || '',
-                        address: customer.address || '',
+                        address_street: picked.street,
+                        address_city: picked.city,
                       });
                       setNameOpen(false);
                     }}
@@ -1608,15 +1650,15 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
           <input type="email" placeholder="Email" value={form.customer_email} onChange={e => setForm({...form, customer_email: e.target.value})} className="w-full border rounded px-3 py-2" />
           <div className="relative">
             <input
-              placeholder="Address"
-              value={form.address}
+              placeholder="Street"
+              value={form.address_street}
               autoComplete="off"
               onFocus={() => setAddressOpen(true)}
               onBlur={() => setTimeout(() => setAddressOpen(false), 150)}
-              onChange={e => { setForm({...form, address: e.target.value}); setAddressOpen(true); }}
+              onChange={e => { setForm({...form, address_street: e.target.value}); setAddressOpen(true); }}
               className="w-full border rounded px-3 py-2"
             />
-            {/^\d+$/.test(form.address.trim()) && <p className="text-xs text-gray-500 mt-1">Keep typing the street name.</p>}
+            {/^\d+$/.test(form.address_street.trim()) && <p className="text-xs text-gray-500 mt-1">Keep typing the street name.</p>}
             {addressOpen && addressHits.length > 0 && (
               <div className="absolute z-30 left-0 right-0 mt-1 bg-white border rounded shadow max-h-48 overflow-y-auto">
                 {addressHits.map(hit => (
@@ -1626,7 +1668,7 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
                     className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-sm"
                     onMouseDown={e => e.preventDefault()}
                     onClick={() => {
-                      setForm({ ...form, address: hit.label });
+                      setForm({ ...form, address_street: hit.street, address_city: hit.city || form.address_city });
                       setAddressOpen(false);
                     }}
                   >
@@ -1636,6 +1678,7 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
               </div>
             )}
           </div>
+          <input placeholder="City, State ZIP" value={form.address_city} onChange={e => setForm({...form, address_city: e.target.value})} className="w-full border rounded px-3 py-2" />
           <textarea placeholder="Description" value={form.description} onChange={e => setForm({...form, description: e.target.value})} className="w-full border rounded px-3 py-2" rows={2} />
           <div>
             <label className="text-sm text-gray-600">Date</label>
