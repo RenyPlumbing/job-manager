@@ -862,7 +862,7 @@ export default function Home() {
     }
     const kept = packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, 'approved', 0) || '';
     const { error } = await supabase.from('jobs').update({
-      status: 'estimate',
+      status: 'unscheduled',
       scheduled_date: null,
       notes: kept.includes('@@jobmade@@') ? kept : `${kept}\n@@jobmade@@`.trim(),
     }).eq('id', job.id);
