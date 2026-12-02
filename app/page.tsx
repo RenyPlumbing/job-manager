@@ -1802,7 +1802,10 @@ function MaintenancePanel({ jobs, customers, onSave, onDone, onDelete }: {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [address, setAddress] = useState('');
+  const [street, setStreet] = useState('');
+  const [city, setCity] = useState('');
+  const [addressOpen, setAddressOpen] = useState(false);
+  const [addressHits, setAddressHits] = useState<{ street: string; city: string; label: string }[]>([]);
   const [serviceChoice, setServiceChoice] = useState('Tankless flush');
   const [customService, setCustomService] = useState('');
   const [months, setMonths] = useState(12);
@@ -1815,12 +1818,46 @@ function MaintenancePanel({ jobs, customers, onSave, onDone, onDelete }: {
   const nameMatches = nameQuery ? customers.filter(customer => customer.name.toLowerCase().includes(nameQuery)).slice(0, 8) : [];
   const list = jobs.filter(isMaintenance).slice().sort((a, b) => new Date(a.scheduled_date || 0).getTime() - new Date(b.scheduled_date || 0).getTime());
 
+  useEffect(() => {
+    const query = street.trim();
+    if (!open || !/^\d+\s+[A-Za-z]/.test(query)) {
+      setAddressHits([]);
+      return;
+    }
+    let cancel = false;
+    const timer = setTimeout(() => {
+      const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/suggest?f=json&countryCode=USA&maxSuggestions=6&location=-95.3698,29.7604&distance=200000&text=${encodeURIComponent(query)}`;
+      fetch(url)
+        .then(res => res.json())
+        .then(data => {
+          if (cancel) return;
+          const typedNumber = (query.match(/^\d+/) || [''])[0];
+          const seen = new Set<string>();
+          const hits: { street: string; city: string; label: string }[] = [];
+          for (const item of data.suggestions || []) {
+            const parsed = parseAddressSuggestion(item.text || '');
+            if (!parsed || seen.has(parsed.label)) continue;
+            if (typedNumber && !parsed.street.startsWith(typedNumber)) {
+              parsed.street = `${typedNumber} ${parsed.street}`;
+              parsed.label = [parsed.street, parsed.city].filter(Boolean).join(', ');
+            }
+            seen.add(parsed.label);
+            hits.push(parsed);
+          }
+          setAddressHits(hits);
+        })
+        .catch(() => { if (!cancel) setAddressHits([]); });
+    }, 120);
+    return () => { cancel = true; clearTimeout(timer); };
+  }, [street, open]);
+
   function startNew() {
     setEditingId('');
     setName('');
     setPhone('');
     setEmail('');
-    setAddress('');
+    setStreet('');
+    setCity('');
     setServiceChoice('Tankless flush');
     setCustomService('');
     setMonths(12);
@@ -1835,7 +1872,9 @@ function MaintenancePanel({ jobs, customers, onSave, onDone, onDelete }: {
     setName(job.customer_name || '');
     setPhone(job.customer_phone || '');
     setEmail(readEmail(job.notes));
-    setAddress(job.address || '');
+    const picked = splitAddress(job.address);
+    setStreet(picked.street);
+    setCity(picked.city);
     if (services.includes(current)) {
       setServiceChoice(current);
       setCustomService('');
@@ -1858,7 +1897,7 @@ function MaintenancePanel({ jobs, customers, onSave, onDone, onDelete }: {
       return;
     }
     setSaving(true);
-    const ok = await onSave({ id: editingId || undefined, name: name.trim(), phone, email, address, service, months, due, notes });
+    const ok = await onSave({ id: editingId || undefined, name: name.trim(), phone, email, address: joinAddress(street, city), service, months, due, notes });
     setSaving(false);
     if (ok) setOpen(false);
   }
@@ -1877,7 +1916,7 @@ function MaintenancePanel({ jobs, customers, onSave, onDone, onDelete }: {
             {nameOpen && nameMatches.length > 0 && (
               <div className="absolute z-30 left-0 right-0 mt-1 bg-white border rounded shadow max-h-48 overflow-y-auto">
                 {nameMatches.map(customer => (
-                  <button type="button" key={customer.name.toLowerCase()} className="block w-full text-left px-3 py-2 hover:bg-blue-50" onMouseDown={e => e.preventDefault()} onClick={() => { setName(customer.name); setPhone(customer.phone || ''); setEmail(customer.email || ''); setAddress(customer.address || ''); setNameOpen(false); }}>
+                  <button type="button" key={customer.name.toLowerCase()} className="block w-full text-left px-3 py-2 hover:bg-blue-50" onMouseDown={e => e.preventDefault()} onClick={() => { const picked = splitAddress(customer.address); setName(customer.name); setPhone(customer.phone || ''); setEmail(customer.email || ''); setStreet(picked.street); setCity(picked.city); setNameOpen(false); }}>
                     <div className="font-medium">{customer.name}</div>
                   </button>
                 ))}
@@ -1886,7 +1925,34 @@ function MaintenancePanel({ jobs, customers, onSave, onDone, onDelete }: {
           </div>
           <input placeholder="Phone" value={phone} onChange={e => setPhone(e.target.value)} className="w-full border rounded px-3 py-2" />
           <input type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} className="w-full border rounded px-3 py-2" />
-          <input placeholder="Address" value={address} onChange={e => setAddress(e.target.value)} className="w-full border rounded px-3 py-2" />
+          <div className="relative">
+            <input
+              placeholder="Street"
+              value={street}
+              autoComplete="off"
+              onFocus={() => setAddressOpen(true)}
+              onBlur={() => setTimeout(() => setAddressOpen(false), 150)}
+              onChange={e => { setStreet(e.target.value); setAddressOpen(true); }}
+              className="w-full border rounded px-3 py-2"
+            />
+            {/^\d+$/.test(street.trim()) && <p className="text-xs text-gray-500 mt-1">Keep typing the street name.</p>}
+            {addressOpen && addressHits.length > 0 && (
+              <div className="absolute z-30 left-0 right-0 mt-1 bg-white border rounded shadow max-h-48 overflow-y-auto">
+                {addressHits.map(hit => (
+                  <button
+                    type="button"
+                    key={hit.label}
+                    className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-sm"
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => { setStreet(hit.street); setCity(hit.city || city); setAddressOpen(false); }}
+                  >
+                    {hit.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <input placeholder="City, State ZIP" value={city} onChange={e => setCity(e.target.value)} className="w-full border rounded px-3 py-2" />
           <select value={serviceChoice} onChange={e => setServiceChoice(e.target.value)} className="w-full border rounded px-3 py-2">
             {services.map(item => <option key={item}>{item}</option>)}
           </select>
