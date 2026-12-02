@@ -109,6 +109,7 @@ function readNotes(notes?: string) {
     .replace(/@@datalog@@\n?/g, '')
     .replace(/@@logged:.*?@@\n?/g, '')
     .replace(/@@source:.*?@@\n?/g, '')
+    .replace(/@@jobmade@@\n?/g, '')
     .replace(/@@email:.*?@@\n?/g, '')
     .replace(/@@dates:.*?@@\n?/g, '')
     .replace(/@@until:\d{2}:\d{2}@@\n?/g, '')
@@ -295,7 +296,6 @@ function sameEmail(a?: string, b?: string) {
 }
 
 let userEnsure: Promise<unknown> | null = null;
-let convertingEstimates = false;
 
 const TASK_MARK = '@@task:';
 
@@ -558,7 +558,7 @@ function placeDayJobs(dayJobs: Job[], day: Date) {
 export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'home' | 'calendar' | 'unscheduled' | 'estimates' | 'data' | 'completed' | 'todos' | 'customers' | 'users' | 'estimator' | 'insights' | 'maintenance'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'calendar' | 'unscheduled' | 'estimates' | 'completed' | 'todos' | 'customers' | 'users' | 'estimator' | 'insights' | 'maintenance'>('home');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [users, setUsers] = useState<{ email: string; nickname: string }[]>([]);
@@ -715,8 +715,6 @@ export default function Home() {
     setSavedCustomers(customerData || []);
     setLoading(false);
     if (email) notifyAssignedTasks(allTodos, email, setTaskAlerts);
-    const waiting = (jobsData || []).filter((job: Job) => estimateStage(job.notes) === 'approved' && !isDataLog(job));
-    if (waiting.length) convertExistingApproved(waiting);
   }
 
   async function saveNickname() {
@@ -898,51 +896,40 @@ export default function Home() {
     await fetchData();
   }
 
-  async function approveEstimate(job: Job, quiet = false) {
+  async function approveEstimate(job: Job) {
     const source = `@@source:${job.id}@@`;
-    const { data: existing, error: findError } = await supabase.from('jobs').select('id').like('notes', `%${source}%`);
-    if (findError) { alert(findError.message); return; }
-    if (!existing?.length) {
-      const saved = packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, '', false, 0);
-      const logNotes = [`@@datalog@@`, `@@logged:${job.updated_at || new Date().toISOString()}@@`, source, saved || ''].filter(Boolean).join('\n');
-      const { error: logError } = await supabase.from('jobs').insert({
-        title: job.title || job.customer_name || 'Estimate',
-        description: job.description || null,
-        customer_name: job.customer_name || null,
-        customer_phone: job.customer_phone || null,
-        address: job.address || null,
-        status: 'unscheduled',
-        scheduled_date: null,
-        notes: logNotes,
-        estimated_hours: job.estimated_hours || null,
-        hourly_rate: job.hourly_rate || null,
-        material_cost: job.material_cost || null,
-        markup_percent: job.markup_percent || null,
-        photos: job.photos || [],
-      });
-      if (logError) { alert(logError.message); return; }
+    if (!/@@jobmade@@/.test(job.notes || '')) {
+      const { data: existing, error: findError } = await supabase.from('jobs').select('id').like('notes', `%${source}%`);
+      if (findError) { alert(findError.message); return; }
+      if (!existing?.length) {
+        const saved = packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, '', false, 0);
+        const { error: logError } = await supabase.from('jobs').insert({
+          title: job.customer_name || job.title || 'Job',
+          description: job.description || null,
+          customer_name: job.customer_name || null,
+          customer_phone: job.customer_phone || null,
+          address: job.address || null,
+          status: 'unscheduled',
+          scheduled_date: null,
+          notes: [source, saved || ''].filter(Boolean).join('\n'),
+          estimated_hours: job.estimated_hours || null,
+          hourly_rate: job.hourly_rate || null,
+          material_cost: job.material_cost || null,
+          markup_percent: job.markup_percent || null,
+          photos: job.photos || [],
+        });
+        if (logError) { alert(logError.message); return; }
+      }
     }
+    const kept = packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, 'approved', false, 0) || '';
     const { error } = await supabase.from('jobs').update({
-      status: 'unscheduled',
+      status: 'estimate',
       scheduled_date: null,
-      notes: packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, '', false, 0),
+      notes: kept.includes('@@jobmade@@') ? kept : `${kept}\n@@jobmade@@`.trim(),
     }).eq('id', job.id);
     if (error) { alert(error.message); return; }
-    if (!quiet) {
-      setActiveTab('unscheduled');
-      await fetchData();
-    }
-  }
-
-  async function convertExistingApproved(list: Job[]) {
-    if (convertingEstimates) return;
-    convertingEstimates = true;
-    try {
-      for (const job of list) await approveEstimate(job, true);
-      await fetchData();
-    } finally {
-      convertingEstimates = false;
-    }
+    setEstimateFilter('approved');
+    await fetchData();
   }
 
   async function deleteJob(id: string) {
@@ -1054,13 +1041,12 @@ export default function Home() {
   const monthEnd = endOfMonth(currentMonth);
   const days = eachDayOfInterval({ start: startOfWeek(monthStart, { weekStartsOn: 0 }), end: endOfWeek(monthEnd, { weekStartsOn: 0 }) });
   const customers = customerDirectory(jobs, savedCustomers);
-  const jobsOnDate = (date: Date) => jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || job.status === 'event' || isEstimateJob(job)) && [job.scheduled_date, ...readExtraDates(job.notes)].some(value => value && isSameDay(new Date(value), date)));
+  const jobsOnDate = (date: Date) => jobs.filter(job => !isDataLog(job) && estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || job.status === 'event' || isEstimateJob(job)) && [job.scheduled_date, ...readExtraDates(job.notes)].some(value => value && isSameDay(new Date(value), date)));
   const navItems = [
     ['home', 'Home'],
     ['calendar', 'Calendar'],
     ['unscheduled', 'Unscheduled'],
     ['estimates', 'Estimates'],
-    ['data', 'Data'],
     ['completed', 'Completed'],
     ['insights', 'Insights'],
     ['todos', 'Task List'],
@@ -1288,7 +1274,7 @@ export default function Home() {
               />
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || job.status === 'event' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).slice().sort((a, b) => new Date(a.scheduled_date || readExtraDates(a.notes)[0] || 0).getTime() - new Date(b.scheduled_date || readExtraDates(b.notes)[0] || 0).getTime()).map(job => (
+                {jobs.filter(job => !isDataLog(job) && estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || job.status === 'event' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).slice().sort((a, b) => new Date(a.scheduled_date || readExtraDates(a.notes)[0] || 0).getTime() - new Date(b.scheduled_date || readExtraDates(b.notes)[0] || 0).getTime()).map(job => (
                   <button
                     type="button"
                     key={job.id}
@@ -1300,7 +1286,7 @@ export default function Home() {
                     <div className="text-sm mt-1 line-clamp-3">{job.description || 'No description'}</div>
                   </button>
                 ))}
-                {jobs.filter(job => (job.status === 'scheduled' || job.status === 'completed' || job.status === 'event' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).length === 0 && <p className="text-gray-500 text-sm col-span-2">No scheduled jobs yet.</p>}
+                {jobs.filter(job => !isDataLog(job) && estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || job.status === 'event' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).length === 0 && <p className="text-gray-500 text-sm col-span-2">No scheduled jobs yet.</p>}
               </div>
             )}
           </div>
@@ -1326,28 +1312,32 @@ export default function Home() {
                 <button key={key} type="button" onClick={() => setEstimateFilter(key)} className={`px-3 py-1.5 rounded text-sm ${estimateFilter === key ? 'bg-sky-600 text-white' : 'border'}`}>{label}</button>
               ))}
             </div>
-            {jobs.filter(job => !!estimateStage(job.notes) && !isDataLog(job) && (estimateFilter === 'all' || estimateStage(job.notes) === estimateFilter)).map(job => (
-              <JobCard key={job.id} job={job} onEstimate={(estimate: string) => setEstimate(job, estimate)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
+            {jobs.filter(job => {
+              if (isDataLog(job)) return estimateFilter === 'approved';
+              const stage = estimateStage(job.notes);
+              if (!stage) return false;
+              if (estimateFilter === 'all') return stage !== 'approved';
+              return stage === estimateFilter;
+            }).map(job => (
+              isDataLog(job) ? (
+                <div key={job.id} className="bg-white rounded-lg border p-3 mb-3">
+                  <div className="font-medium">{job.customer_name || 'No customer'}</div>
+                  {job.address && <div className="text-sm text-gray-700 mt-1 whitespace-pre-wrap">{job.address}</div>}
+                  {job.description && <div className="text-sm text-gray-700 mt-1">{job.description}</div>}
+                  {job.total_estimate != null && <div className="text-sm mt-1">Estimate: ${Number(job.total_estimate).toFixed(2)}</div>}
+                  <div className="text-sm text-teal-700 mt-1">Approved</div>
+                </div>
+              ) : (
+                <JobCard key={job.id} job={job} onEstimate={(estimate: string) => setEstimate(job, estimate)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
+              )
             ))}
-            {jobs.filter(job => !!estimateStage(job.notes) && !isDataLog(job) && (estimateFilter === 'all' || estimateStage(job.notes) === estimateFilter)).length === 0 && <p className="text-gray-500">None yet. Check Completed on a calendar estimate.</p>}
-          </div>
-        )}
-
-        {activeTab === 'data' && (
-          <div>
-            <h2 className="text-lg font-semibold mb-1">Data</h2>
-            <p className="text-sm text-gray-500 mb-3">A saved copy of each estimate after it is approved and turned into a job.</p>
-            {jobs.filter(isDataLog).slice().sort((a, b) => readLogged(b.notes).localeCompare(readLogged(a.notes))).map(job => (
-              <div key={job.id} className="bg-white rounded-lg border p-3 mb-3">
-                <div className="font-medium">{job.customer_name || 'No customer'}</div>
-                {job.address && <div className="text-sm text-gray-700 mt-1 whitespace-pre-wrap">{job.address}</div>}
-                {job.description && <div className="text-sm text-gray-700 mt-1">{job.description}</div>}
-                {job.total_estimate != null && <div className="text-sm mt-1">Estimate: ${Number(job.total_estimate).toFixed(2)}</div>}
-                <div className="text-sm text-gray-500 mt-1">Approved {readLogged(job.notes) ? format(new Date(readLogged(job.notes)), 'PPP') : ''}</div>
-                <button type="button" onClick={() => deleteJob(job.id)} className="text-red-500 text-sm mt-2">Delete</button>
-              </div>
-            ))}
-            {jobs.filter(isDataLog).length === 0 && <p className="text-gray-500 text-sm">None yet. Approve an estimate and it will be saved here.</p>}
+            {jobs.filter(job => {
+              if (isDataLog(job)) return estimateFilter === 'approved';
+              const stage = estimateStage(job.notes);
+              if (!stage) return false;
+              if (estimateFilter === 'all') return stage !== 'approved';
+              return stage === estimateFilter;
+            }).length === 0 && <p className="text-gray-500">None yet. Check Completed on a calendar estimate.</p>}
           </div>
         )}
 
@@ -1359,10 +1349,20 @@ export default function Home() {
                 <button key={key} type="button" onClick={() => setInvoiceFilter(key)} className={`px-3 py-1.5 rounded text-sm ${invoiceFilter === key ? 'bg-blue-600 text-white' : 'border'}`}>{label}</button>
               ))}
             </div>
-            {jobs.filter(job => job.status === 'completed' && (invoiceFilter === 'all' || (readInvoice(job.notes) || 'needs') === invoiceFilter)).map(job => (
+            {jobs.filter(job => {
+              if (job.status !== 'completed') return false;
+              const key = readInvoice(job.notes) || 'needs';
+              if (invoiceFilter === 'all') return key !== 'paid';
+              return key === invoiceFilter;
+            }).map(job => (
               <JobCard key={job.id} job={job} onInvoice={(invoice: string) => setInvoice(job, invoice)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
             ))}
-            {jobs.filter(job => job.status === 'completed' && (invoiceFilter === 'all' || (readInvoice(job.notes) || 'needs') === invoiceFilter)).length === 0 && <p className="text-gray-500">None yet</p>}
+            {jobs.filter(job => {
+              if (job.status !== 'completed') return false;
+              const key = readInvoice(job.notes) || 'needs';
+              if (invoiceFilter === 'all') return key !== 'paid';
+              return key === invoiceFilter;
+            }).length === 0 && <p className="text-gray-500">None yet</p>}
           </div>
         )}
 
@@ -1960,8 +1960,11 @@ function InsightsChart({ jobs }: { jobs: Job[] }) {
 }
 
 function ConversionInsight({ jobs }: { jobs: Job[] }) {
-  const approved = jobs.filter(isDataLog).length;
-  const stillOpen = jobs.filter(job => !!estimateStage(job.notes) && !isDataLog(job)).length;
+  const approved = jobs.filter(job => estimateStage(job.notes) === 'approved' || isDataLog(job)).length;
+  const stillOpen = jobs.filter(job => {
+    const stage = estimateStage(job.notes);
+    return (stage === 'needs' || stage === 'sent') && !isDataLog(job);
+  }).length;
   const total = approved + stillOpen;
   const rate = total ? Math.round((approved / total) * 100) : 0;
   return (
