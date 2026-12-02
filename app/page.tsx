@@ -158,15 +158,14 @@ function hasSchedule(job?: { scheduled_date?: string; notes?: string }) {
   return !!(job?.scheduled_date || readExtraDates(job?.notes).length);
 }
 
-function estimateListed(job: { notes?: string; scheduled_date?: string }, filter: string) {
+function estimateListed(job: { status?: string; notes?: string; scheduled_date?: string }, filter: string) {
   if (isDataLog(job)) return filter === 'approved';
   const stage = estimateStage(job.notes);
+  const waitingOnCalendar = !stage && isEstimateJob(job) && hasSchedule(job);
+  if (filter === 'scheduled') return waitingOnCalendar;
   if (!stage) return false;
   if (filter === 'approved') return stage === 'approved';
   if (stage === 'approved') return false;
-  const scheduled = hasSchedule(job);
-  if (filter === 'scheduled') return scheduled;
-  if (scheduled) return false;
   if (filter === 'all') return true;
   return stage === filter;
 }
@@ -1218,7 +1217,7 @@ export default function Home() {
                 <JobCard key={job.id} job={job} onEstimate={(estimate: string) => setEstimate(job, estimate)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
               )
             ))}
-            {jobs.filter(job => estimateListed(job, estimateFilter)).length === 0 && <p className="text-gray-500">None yet. Check Completed on a calendar estimate.</p>}
+            {jobs.filter(job => estimateListed(job, estimateFilter)).length === 0 && <p className="text-gray-500">{estimateFilter === 'scheduled' ? 'None yet. These are estimates still on the calendar.' : 'None yet. Check Completed on a calendar estimate.'}</p>}
           </div>
         )}
 
