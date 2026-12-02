@@ -150,6 +150,10 @@ function isMaintenance(job?: { notes?: string }) {
   return readMaint(job?.notes) > 0;
 }
 
+function isDataLog(job?: { notes?: string }) {
+  return /@@datalog@@/.test(job?.notes || '');
+}
+
 function maintEvery(months: number) {
   if (months === 12) return 'every year';
   if (months === 24) return 'every 2 years';
@@ -976,7 +980,7 @@ export default function Home() {
   const monthEnd = endOfMonth(currentMonth);
   const days = eachDayOfInterval({ start: startOfWeek(monthStart, { weekStartsOn: 0 }), end: endOfWeek(monthEnd, { weekStartsOn: 0 }) });
   const customers = customerDirectory(jobs, savedCustomers);
-  const jobsOnDate = (date: Date) => jobs.filter(job => estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && [job.scheduled_date, ...readExtraDates(job.notes)].some(value => value && isSameDay(new Date(value), date)));
+  const jobsOnDate = (date: Date) => jobs.filter(job => !isDataLog(job) && estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && [job.scheduled_date, ...readExtraDates(job.notes)].some(value => value && isSameDay(new Date(value), date)));
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -1141,7 +1145,7 @@ export default function Home() {
               />
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {jobs.filter(job => estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).slice().sort((a, b) => new Date(a.scheduled_date || readExtraDates(a.notes)[0] || 0).getTime() - new Date(b.scheduled_date || readExtraDates(b.notes)[0] || 0).getTime()).map(job => (
+                {jobs.filter(job => !isDataLog(job) && estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).slice().sort((a, b) => new Date(a.scheduled_date || readExtraDates(a.notes)[0] || 0).getTime() - new Date(b.scheduled_date || readExtraDates(b.notes)[0] || 0).getTime()).map(job => (
                   <button
                     type="button"
                     key={job.id}
@@ -1153,7 +1157,7 @@ export default function Home() {
                     <div className="text-sm mt-1 line-clamp-3">{job.description || 'No description'}</div>
                   </button>
                 ))}
-                {jobs.filter(job => estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).length === 0 && <p className="text-gray-500 text-sm col-span-2">No scheduled jobs yet.</p>}
+                {jobs.filter(job => !isDataLog(job) && estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && (job.scheduled_date || readExtraDates(job.notes).length)).length === 0 && <p className="text-gray-500 text-sm col-span-2">No scheduled jobs yet.</p>}
               </div>
             )}
           </div>
@@ -1165,10 +1169,10 @@ export default function Home() {
               <h2 className="text-lg font-semibold">Unscheduled Jobs</h2>
               <button type="button" onClick={() => { setEditingJob(null); setShowJobModal(true); }} className="px-3 py-1.5 rounded text-sm bg-blue-600 text-white">+ Job</button>
             </div>
-            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes)).map(job => (
+            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes) && !isDataLog(j) && !isMaintenance(j)).map(job => (
               <JobCard key={job.id} job={job} onOpen={() => setViewingJob(job)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
             ))}
-            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes)).length === 0 && <p className="text-gray-500">None yet. Leave the date blank.</p>}
+            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes) && !isDataLog(j) && !isMaintenance(j)).length === 0 && <p className="text-gray-500">None yet. Leave the date blank.</p>}
           </div>
         )}
 
@@ -1180,14 +1184,25 @@ export default function Home() {
               ))}
             </div>
             {jobs.filter(job => {
+              if (isDataLog(job)) return estimateFilter === 'approved';
               const stage = estimateStage(job.notes);
               if (!stage) return false;
               if (estimateFilter === 'all') return stage !== 'approved';
               return stage === estimateFilter;
             }).map(job => (
-              <JobCard key={job.id} job={job} onEstimate={(estimate: string) => setEstimate(job, estimate)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
+              isDataLog(job) ? (
+                <div key={job.id} className="bg-white rounded-lg border p-3 mb-3">
+                  <div className="font-medium">{job.customer_name || 'No customer'}</div>
+                  {job.address && <div className="text-sm text-gray-700 mt-1 whitespace-pre-wrap">{job.address}</div>}
+                  {job.description && <div className="text-sm text-gray-700 mt-1">{job.description}</div>}
+                  <div className="text-sm text-teal-700 mt-1">Approved</div>
+                </div>
+              ) : (
+                <JobCard key={job.id} job={job} onEstimate={(estimate: string) => setEstimate(job, estimate)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
+              )
             ))}
             {jobs.filter(job => {
+              if (isDataLog(job)) return estimateFilter === 'approved';
               const stage = estimateStage(job.notes);
               if (!stage) return false;
               if (estimateFilter === 'all') return stage !== 'approved';
@@ -1323,8 +1338,8 @@ export default function Home() {
                       </div>
                       <ContactActions phone={customer.phone} address={customer.address} />
                       <h4 className="font-medium pt-2">Jobs</h4>
-                      {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key).length === 0 && <p className="text-gray-500">No jobs yet.</p>}
-                      {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key).map(job => (
+                      {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key && !isDataLog(job)).length === 0 && <p className="text-gray-500">No jobs yet.</p>}
+                      {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key && !isDataLog(job)).map(job => (
                         <button
                           type="button"
                           key={job.id}
@@ -1418,7 +1433,7 @@ function InsightsChart({ jobs }: { jobs: Job[] }) {
 }
 
 function ConversionInsight({ jobs }: { jobs: Job[] }) {
-  const approved = jobs.filter(job => estimateStage(job.notes) === 'approved').length;
+  const approved = jobs.filter(job => estimateStage(job.notes) === 'approved' || isDataLog(job)).length;
   const stillOpen = jobs.filter(job => {
     const stage = estimateStage(job.notes);
     return stage === 'needs' || stage === 'sent';
