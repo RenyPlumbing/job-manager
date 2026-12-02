@@ -158,6 +158,23 @@ function isDataLog(job?: { notes?: string }) {
   return /@@datalog@@/.test(job?.notes || '');
 }
 
+function hasSchedule(job?: { scheduled_date?: string; notes?: string }) {
+  return !!(job?.scheduled_date || readExtraDates(job?.notes).length);
+}
+
+function estimateListed(job: { notes?: string; scheduled_date?: string }, filter: string) {
+  if (isDataLog(job)) return filter === 'approved';
+  const stage = estimateStage(job.notes);
+  if (!stage) return false;
+  if (filter === 'approved') return stage === 'approved';
+  if (stage === 'approved') return false;
+  const scheduled = hasSchedule(job);
+  if (filter === 'scheduled') return scheduled;
+  if (scheduled) return false;
+  if (filter === 'all') return true;
+  return stage === filter;
+}
+
 function isMaintenance(job?: { notes?: string }) {
   return readMaint(job?.notes) > 0;
 }
@@ -577,7 +594,8 @@ export default function Home() {
   const [customerQuery, setCustomerQuery] = useState('');
   const [openCustomer, setOpenCustomer] = useState<string | null>(null);
   const [invoiceFilter, setInvoiceFilter] = useState<'all' | 'needs' | 'sent' | 'paid'>('all');
-  const [estimateFilter, setEstimateFilter] = useState<'all' | 'needs' | 'sent' | 'approved'>('all');
+  const [estimateFilter, setEstimateFilter] = useState<'all' | 'needs' | 'sent' | 'scheduled' | 'approved'>('all');
+  const [jobListFilter, setJobListFilter] = useState<'unscheduled' | 'scheduled'>('unscheduled');
   const [loading, setLoading] = useState(true);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
@@ -1045,7 +1063,7 @@ export default function Home() {
   const navItems = [
     ['home', 'Home'],
     ['calendar', 'Calendar'],
-    ['unscheduled', 'Unscheduled'],
+    ['unscheduled', 'Jobs'],
     ['estimates', 'Estimates'],
     ['completed', 'Completed'],
     ['insights', 'Insights'],
@@ -1295,30 +1313,29 @@ export default function Home() {
         {activeTab === 'unscheduled' && (
           <div>
             <div className="flex justify-between items-center mb-3">
-              <h2 className="text-lg font-semibold">Unscheduled Jobs</h2>
+              <h2 className="text-lg font-semibold">Jobs</h2>
               <button type="button" onClick={() => { setEditingJob(null); setShowJobModal(true); }} className="px-3 py-1.5 rounded text-sm bg-blue-600 text-white">+ Job</button>
             </div>
-            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes) && !isEvent(j) && !isDataLog(j) && !isMaintenance(j)).map(job => (
+            <div className="flex gap-2 mb-3 flex-wrap">
+              {([['unscheduled', 'Unscheduled'], ['scheduled', 'Scheduled']] as const).map(([key, label]) => (
+                <button key={key} type="button" onClick={() => setJobListFilter(key)} className={`px-3 py-1.5 rounded text-sm ${jobListFilter === key ? 'bg-blue-600 text-white' : 'border'}`}>{label}</button>
+              ))}
+            </div>
+            {jobs.filter(job => !estimateStage(job.notes) && !isEvent(job) && !isDataLog(job) && !isMaintenance(job) && (jobListFilter === 'scheduled' ? job.status === 'scheduled' : job.status === 'unscheduled')).map(job => (
               <JobCard key={job.id} job={job} onOpen={() => setViewingJob(job)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
             ))}
-            {jobs.filter(j => j.status === 'unscheduled' && !estimateStage(j.notes) && !isEvent(j) && !isDataLog(j) && !isMaintenance(j)).length === 0 && <p className="text-gray-500">None yet. Leave the date blank.</p>}
+            {jobs.filter(job => !estimateStage(job.notes) && !isEvent(job) && !isDataLog(job) && !isMaintenance(job) && (jobListFilter === 'scheduled' ? job.status === 'scheduled' : job.status === 'unscheduled')).length === 0 && <p className="text-gray-500">{jobListFilter === 'scheduled' ? 'None yet. Add a date to a job.' : 'None yet. Leave the date blank.'}</p>}
           </div>
         )}
 
         {activeTab === 'estimates' && (
           <div>
             <div className="flex gap-2 mb-3 flex-wrap">
-              {([['all', 'All'], ['needs', 'Needs estimate'], ['sent', 'Estimate sent'], ['approved', 'Approved']] as const).map(([key, label]) => (
+              {([['all', 'All'], ['needs', 'Needs estimate'], ['sent', 'Estimate sent'], ['scheduled', 'Scheduled'], ['approved', 'Approved']] as const).map(([key, label]) => (
                 <button key={key} type="button" onClick={() => setEstimateFilter(key)} className={`px-3 py-1.5 rounded text-sm ${estimateFilter === key ? 'bg-sky-600 text-white' : 'border'}`}>{label}</button>
               ))}
             </div>
-            {jobs.filter(job => {
-              if (isDataLog(job)) return estimateFilter === 'approved';
-              const stage = estimateStage(job.notes);
-              if (!stage) return false;
-              if (estimateFilter === 'all') return stage !== 'approved';
-              return stage === estimateFilter;
-            }).map(job => (
+            {jobs.filter(job => estimateListed(job, estimateFilter)).map(job => (
               isDataLog(job) ? (
                 <div key={job.id} className="bg-white rounded-lg border p-3 mb-3">
                   <div className="font-medium">{job.customer_name || 'No customer'}</div>
@@ -1331,13 +1348,7 @@ export default function Home() {
                 <JobCard key={job.id} job={job} onEstimate={(estimate: string) => setEstimate(job, estimate)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
               )
             ))}
-            {jobs.filter(job => {
-              if (isDataLog(job)) return estimateFilter === 'approved';
-              const stage = estimateStage(job.notes);
-              if (!stage) return false;
-              if (estimateFilter === 'all') return stage !== 'approved';
-              return stage === estimateFilter;
-            }).length === 0 && <p className="text-gray-500">None yet. Check Completed on a calendar estimate.</p>}
+            {jobs.filter(job => estimateListed(job, estimateFilter)).length === 0 && <p className="text-gray-500">None yet. Check Completed on a calendar estimate.</p>}
           </div>
         )}
 
