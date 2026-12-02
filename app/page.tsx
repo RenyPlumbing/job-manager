@@ -1962,13 +1962,13 @@ function InsightsChart({ jobs }: { jobs: Job[] }) {
 
 function ConversionInsight({ jobs }: { jobs: Job[] }) {
   const approved = jobs.filter(isDataLog).length;
-  const stillOpen = jobs.filter(job => isEstimateJob(job) && !isDataLog(job)).length;
+  const stillOpen = jobs.filter(job => !!estimateStage(job.notes) && !isDataLog(job)).length;
   const total = approved + stillOpen;
   const rate = total ? Math.round((approved / total) * 100) : 0;
   return (
     <div className="bg-white rounded-xl border p-4">
       <h2 className="text-lg font-semibold">Estimate conversion</h2>
-      <p className="text-sm text-gray-500 mt-1">Approved estimates that became jobs, out of the estimates still on file.</p>
+      <p className="text-sm text-gray-500 mt-1">Approved estimates that became jobs, out of the ones in the Estimates tab.</p>
       <p className="text-3xl font-semibold mt-3">{total ? `${rate}%` : '—'}</p>
       <p className="text-sm mt-1">{approved} of {total} became jobs</p>
     </div>
