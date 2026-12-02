@@ -918,7 +918,6 @@ export default function Home() {
         hourly_rate: job.hourly_rate || null,
         material_cost: job.material_cost || null,
         markup_percent: job.markup_percent || null,
-        total_estimate: job.total_estimate || null,
         photos: job.photos || [],
       });
       if (logError) { alert(logError.message); return; }
