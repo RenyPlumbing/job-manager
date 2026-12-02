@@ -1447,6 +1447,18 @@ function JobDetails({ job, onClose, onEdit }: { job: Job; onClose: () => void; o
   );
 }
 
+function parseAddressSuggestion(text: string) {
+  const cleaned = text.replace(/,?\s*USA$/i, '');
+  const parts = cleaned.split(',').map(part => part.trim()).filter(Boolean);
+  const street = parts[0] || '';
+  if (!/\d/.test(street) || !/[A-Za-z]/.test(street)) return null;
+  const cityName = parts[1] || '';
+  const state = (parts[2] || '').replace(/[^A-Za-z]/g, '');
+  const zip = (parts.find(part => /^\d{5}(?:-\d{4})?$/.test(part)) || '').trim();
+  const city = [cityName && state ? `${cityName}, ${state}` : (cityName || state), zip].filter(Boolean).join(' ');
+  return { street, city, label: [street, city].filter(Boolean).join(', ') };
+}
+
 function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
   const initialWhen = toLocalInput(job?.scheduled_date);
   const [jobDate, setJobDate] = useState(initialWhen ? initialWhen.slice(0, 10) : (defaultDate ? format(defaultDate, 'yyyy-MM-dd') : ''));
@@ -1472,10 +1484,45 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
   const [newPhotos, setNewPhotos] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [nameOpen, setNameOpen] = useState(false);
+  const [addressOpen, setAddressOpen] = useState(false);
+  const [addressHits, setAddressHits] = useState<{ street: string; city: string; label: string }[]>([]);
   const nameQuery = form.customer_name.trim().toLowerCase();
   const nameMatches = nameQuery
     ? (customers || []).filter((customer: Customer) => customer.name.toLowerCase().includes(nameQuery)).slice(0, 8)
     : [];
+
+  useEffect(() => {
+    const query = form.address.trim();
+    if (!/^\d+\s+[A-Za-z]/.test(query)) {
+      setAddressHits([]);
+      return;
+    }
+    let cancel = false;
+    const timer = setTimeout(() => {
+      const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/suggest?f=json&countryCode=USA&maxSuggestions=6&location=-95.3698,29.7604&distance=200000&text=${encodeURIComponent(query)}`;
+      fetch(url)
+        .then(res => res.json())
+        .then(data => {
+          if (cancel) return;
+          const typedNumber = (query.match(/^\d+/) || [''])[0];
+          const seen = new Set<string>();
+          const hits: { street: string; city: string; label: string }[] = [];
+          for (const item of data.suggestions || []) {
+            const parsed = parseAddressSuggestion(item.text || '');
+            if (!parsed || seen.has(parsed.label)) continue;
+            if (typedNumber && !parsed.street.startsWith(typedNumber)) {
+              parsed.street = `${typedNumber} ${parsed.street}`;
+              parsed.label = [parsed.street, parsed.city].filter(Boolean).join(', ');
+            }
+            seen.add(parsed.label);
+            hits.push(parsed);
+          }
+          setAddressHits(hits);
+        })
+        .catch(() => { if (!cancel) setAddressHits([]); });
+    }, 120);
+    return () => { cancel = true; clearTimeout(timer); };
+  }, [form.address]);
 
   const handleSubmit = async (e: any) => {
     e.preventDefault();
@@ -1559,7 +1606,36 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
           </div>
           <input placeholder="Phone" value={form.customer_phone} onChange={e => setForm({...form, customer_phone: e.target.value})} className="w-full border rounded px-3 py-2" />
           <input type="email" placeholder="Email" value={form.customer_email} onChange={e => setForm({...form, customer_email: e.target.value})} className="w-full border rounded px-3 py-2" />
-          <input placeholder="Address" value={form.address} onChange={e => setForm({...form, address: e.target.value})} className="w-full border rounded px-3 py-2" />
+          <div className="relative">
+            <input
+              placeholder="Address"
+              value={form.address}
+              autoComplete="off"
+              onFocus={() => setAddressOpen(true)}
+              onBlur={() => setTimeout(() => setAddressOpen(false), 150)}
+              onChange={e => { setForm({...form, address: e.target.value}); setAddressOpen(true); }}
+              className="w-full border rounded px-3 py-2"
+            />
+            {/^\d+$/.test(form.address.trim()) && <p className="text-xs text-gray-500 mt-1">Keep typing the street name.</p>}
+            {addressOpen && addressHits.length > 0 && (
+              <div className="absolute z-30 left-0 right-0 mt-1 bg-white border rounded shadow max-h-48 overflow-y-auto">
+                {addressHits.map(hit => (
+                  <button
+                    type="button"
+                    key={hit.label}
+                    className="block w-full text-left px-3 py-2 hover:bg-blue-50 text-sm"
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => {
+                      setForm({ ...form, address: hit.label });
+                      setAddressOpen(false);
+                    }}
+                  >
+                    {hit.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <textarea placeholder="Description" value={form.description} onChange={e => setForm({...form, description: e.target.value})} className="w-full border rounded px-3 py-2" rows={2} />
           <div>
             <label className="text-sm text-gray-600">Date</label>
