@@ -523,7 +523,7 @@ function placeDayJobs(dayJobs: Job[], day: Date) {
 export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'home' | 'calendar' | 'unscheduled' | 'estimates' | 'completed' | 'todos' | 'customers' | 'users' | 'estimator' | 'insights'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'calendar' | 'unscheduled' | 'estimates' | 'completed' | 'todos' | 'customers' | 'users' | 'estimator' | 'insights' | 'maintenance'>('home');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [users, setUsers] = useState<{ email: string; nickname: string }[]>([]);
@@ -864,6 +864,41 @@ export default function Home() {
     await fetchData();
   }
 
+  async function saveMaintenance(record: { id?: string; name: string; phone: string; email: string; address: string; service: string; months: number; due: string; notes: string }) {
+    const data = {
+      title: record.service,
+      description: record.service,
+      customer_name: record.name,
+      customer_phone: record.phone || null,
+      address: record.address || null,
+      status: 'scheduled',
+      scheduled_date: new Date(`${record.due}T09:00`).toISOString(),
+      notes: packNotes(record.email, record.notes, '', [], '', true, '', false, record.months),
+    };
+    const result = record.id
+      ? await supabase.from('jobs').update(data).eq('id', record.id)
+      : await supabase.from('jobs').insert(data);
+    if (result.error) { alert(result.error.message); return false; }
+    await rememberCustomer(data);
+    await fetchData();
+    return true;
+  }
+
+  async function finishMaintenance(job: Job) {
+    const months = readMaint(job.notes) || 12;
+    const next = addMonths(new Date(), months);
+    const { error } = await supabase.from('jobs').update({ status: 'scheduled', scheduled_date: next.toISOString() }).eq('id', job.id);
+    if (error) { alert(error.message); return; }
+    await fetchData();
+  }
+
+  async function deleteMaintenance(id: string) {
+    if (!confirm('Delete this service?')) return;
+    const { error } = await supabase.from('jobs').delete().eq('id', id);
+    if (error) { alert(error.message); return; }
+    await fetchData();
+  }
+
   async function addTodo(title: string, assignee: string, files: File[], audio: string) {
     const text = title.trim();
     const creator = session?.user?.email || '';
@@ -941,6 +976,7 @@ export default function Home() {
     ['insights', 'Insights'],
     ['todos', 'Task List'],
     ['customers', 'Customers'],
+    ['maintenance', 'Maintenance'],
     ['users', 'Users'],
     ['estimator', 'Estimator'],
   ] as const;
@@ -1044,7 +1080,7 @@ export default function Home() {
             <div>
               <h2 className="text-lg font-semibold mb-2">Today, {format(new Date(), 'PPP')}</h2>
               {jobsOnDate(new Date()).filter(job => !isEvent(job)).map(job => (
-                <JobCard key={job.id} job={job} showCompletedCheck onOpen={() => setViewingJob(job)} onToggleComplete={(done: boolean) => setJobCompleted(job.id, done)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
+                <JobCard key={job.id} job={job} showCompletedCheck={!isMaintenance(job)} onOpen={() => setViewingJob(job)} onToggleComplete={(done: boolean) => setJobCompleted(job.id, done)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
               ))}
               {jobsOnDate(new Date()).filter(job => !isEvent(job)).length === 0 && <p className="text-gray-500 text-sm">Nothing scheduled today.</p>}
             </div>
@@ -1114,7 +1150,7 @@ export default function Home() {
                             className={`relative min-h-20 sm:min-h-28 p-0.5 pt-4 border rounded cursor-pointer hover:bg-blue-50 ${!isSameMonth(day, currentMonth) ? 'bg-gray-100' : 'bg-white'} ${isSelected ? 'bg-blue-50' : ''} ${isToday ? 'ring-2 ring-blue-500' : ''}`}>
                             <div className="absolute top-0.5 right-0.5 font-medium leading-none">{format(day, 'd')}</div>
                             <div className="space-y-0.5" style={spanLanes ? { marginTop: spanLanes * 16 } : undefined}>
-                              {dayJobs.slice(0, 2).map(j => <div key={j.id} className={`px-0.5 rounded truncate text-[10px] leading-tight ${jobColor(j).chip}`}>{isEstimateJob(j) ? 'Est: ' : ''}{j.customer_name || j.title}</div>)}
+                              {dayJobs.slice(0, 2).map(j => <div key={j.id} className={`px-0.5 rounded truncate text-[10px] leading-tight ${jobColor(j).chip}`}>{isMaintenance(j) ? `${j.description || 'Service'} · ${j.customer_name || ''}` : `${isEstimateJob(j) ? 'Est: ' : ''}${j.customer_name || j.title}`}</div>)}
                               {dayJobs.length > 2 && <div className="text-gray-500 leading-none">+{dayJobs.length - 2}</div>}
                             </div>
                           </div>
@@ -1140,7 +1176,7 @@ export default function Home() {
               <div className="mt-4">
                 <h3 className="font-medium mb-2 text-sm">Jobs on {format(selectedDate, 'PPP')}</h3>
                 {jobsOnDate(selectedDate).map(job => (
-                  <JobCard key={job.id} job={job} showCompletedCheck={!isEvent(job)} onOpen={() => setViewingJob(job)} onToggleComplete={(done: boolean) => setJobCompleted(job.id, done)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
+                  <JobCard key={job.id} job={job} showCompletedCheck={!isEvent(job) && !isMaintenance(job)} onOpen={() => setViewingJob(job)} onToggleComplete={(done: boolean) => setJobCompleted(job.id, done)} onEdit={() => { setEditingJob(job); setShowJobModal(true); }} onDelete={() => deleteJob(job.id)} />
                 ))}
                 {jobsOnDate(selectedDate).length === 0 && <p className="text-gray-500 text-sm">Nothing scheduled this day.</p>}
               </div>
@@ -1359,6 +1395,10 @@ export default function Home() {
           </div>
         )}
 
+        {activeTab === 'maintenance' && (
+          <MaintenancePanel jobs={jobs} customers={customers} onSave={saveMaintenance} onDone={finishMaintenance} onDelete={deleteMaintenance} />
+        )}
+
         {activeTab === 'insights' && (
           <InsightsChart jobs={jobs} />
         )}
@@ -1488,11 +1528,19 @@ function JobCard({ job, onEdit, onDelete, onToggleComplete, showCompletedCheck, 
   const color = jobColor(job);
   const when = [job.scheduled_date, ...readExtraDates(job.notes)].filter(Boolean);
   const event = isEvent(job);
+  const maint = isMaintenance(job);
   const info = event ? (
     <>
       <h3 className="font-medium">{job.customer_name || job.title || 'Event'}</h3>
       <p className="text-sm text-gray-700 mt-1">{job.description || 'No description'}</p>
       {when.length > 0 && <p className="text-sm text-blue-600 mt-1">{formatJobSchedule(job)}</p>}
+    </>
+  ) : maint ? (
+    <>
+      <h3 className="font-medium">{job.description || 'Service'}</h3>
+      <p className="text-sm text-gray-700 mt-1">{job.customer_name || 'No customer'}</p>
+      {job.address && <p className="text-sm text-gray-700 mt-1">{job.address}</p>}
+      {when.length > 0 && <p className="text-sm text-blue-600 mt-1">{formatJobSchedule(job)} · {maintEvery(readMaint(job.notes))}</p>}
     </>
   ) : (
     <>
@@ -1564,10 +1612,153 @@ function DetailRow({ kind, children, tall }: { kind: 'name' | 'street' | 'city' 
   );
 }
 
+function MaintenancePanel({ jobs, customers, onSave, onDone, onDelete }: {
+  jobs: Job[];
+  customers: Customer[];
+  onSave: (record: { id?: string; name: string; phone: string; email: string; address: string; service: string; months: number; due: string; notes: string }) => Promise<boolean>;
+  onDone: (job: Job) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState('');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [address, setAddress] = useState('');
+  const [serviceChoice, setServiceChoice] = useState('Tankless flush');
+  const [customService, setCustomService] = useState('');
+  const [months, setMonths] = useState(12);
+  const [due, setDue] = useState(format(addMonths(new Date(), 12), 'yyyy-MM-dd'));
+  const [notes, setNotes] = useState('');
+  const [nameOpen, setNameOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const services = ['Tankless flush', 'Filter swap', 'Water heater flush', 'Other'];
+  const nameQuery = name.trim().toLowerCase();
+  const nameMatches = nameQuery ? customers.filter(customer => customer.name.toLowerCase().includes(nameQuery)).slice(0, 8) : [];
+  const list = jobs.filter(isMaintenance).slice().sort((a, b) => new Date(a.scheduled_date || 0).getTime() - new Date(b.scheduled_date || 0).getTime());
+
+  function startNew() {
+    setEditingId('');
+    setName('');
+    setPhone('');
+    setEmail('');
+    setAddress('');
+    setServiceChoice('Tankless flush');
+    setCustomService('');
+    setMonths(12);
+    setDue(format(addMonths(new Date(), 12), 'yyyy-MM-dd'));
+    setNotes('');
+    setOpen(true);
+  }
+
+  function startEdit(job: Job) {
+    const current = job.description || '';
+    setEditingId(job.id);
+    setName(job.customer_name || '');
+    setPhone(job.customer_phone || '');
+    setEmail(readEmail(job.notes));
+    setAddress(job.address || '');
+    if (services.includes(current)) {
+      setServiceChoice(current);
+      setCustomService('');
+    } else {
+      setServiceChoice('Other');
+      setCustomService(current);
+    }
+    setMonths(readMaint(job.notes) || 12);
+    setDue(job.scheduled_date ? format(new Date(job.scheduled_date), 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd'));
+    setNotes(readNotes(job.notes));
+    setOpen(true);
+  }
+
+  async function submit(e: any) {
+    e.preventDefault();
+    if (saving) return;
+    const service = (serviceChoice === 'Other' ? customService : serviceChoice).trim();
+    if (!name.trim() || !service || !due || months < 1) {
+      alert('Add a customer, a service, how often, and the next due date.');
+      return;
+    }
+    setSaving(true);
+    const ok = await onSave({ id: editingId || undefined, name: name.trim(), phone, email, address, service, months, due, notes });
+    setSaving(false);
+    if (ok) setOpen(false);
+  }
+
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-3">
+        <h2 className="text-lg font-semibold">Maintenance</h2>
+        <button type="button" onClick={startNew} className="px-3 py-1.5 rounded text-sm bg-blue-600 text-white">+ Add</button>
+      </div>
+      <p className="text-sm text-gray-500 mb-3">Repeat work such as a yearly tankless flush or a filter swap. Marking it done sets the next due date.</p>
+      {open && (
+        <form onSubmit={submit} className="bg-white border rounded-lg p-3 mb-4 space-y-2">
+          <div className="relative">
+            <input required placeholder="Customer name *" value={name} autoComplete="off" onFocus={() => setNameOpen(true)} onBlur={() => setTimeout(() => setNameOpen(false), 150)} onChange={e => { setName(e.target.value); setNameOpen(true); }} className="w-full border rounded px-3 py-2" />
+            {nameOpen && nameMatches.length > 0 && (
+              <div className="absolute z-30 left-0 right-0 mt-1 bg-white border rounded shadow max-h-48 overflow-y-auto">
+                {nameMatches.map(customer => (
+                  <button type="button" key={customer.name.toLowerCase()} className="block w-full text-left px-3 py-2 hover:bg-blue-50" onMouseDown={e => e.preventDefault()} onClick={() => { setName(customer.name); setPhone(customer.phone || ''); setEmail(customer.email || ''); setAddress(customer.address || ''); setNameOpen(false); }}>
+                    <div className="font-medium">{customer.name}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <input placeholder="Phone" value={phone} onChange={e => setPhone(e.target.value)} className="w-full border rounded px-3 py-2" />
+          <input type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} className="w-full border rounded px-3 py-2" />
+          <input placeholder="Address" value={address} onChange={e => setAddress(e.target.value)} className="w-full border rounded px-3 py-2" />
+          <select value={serviceChoice} onChange={e => setServiceChoice(e.target.value)} className="w-full border rounded px-3 py-2">
+            {services.map(item => <option key={item}>{item}</option>)}
+          </select>
+          {serviceChoice === 'Other' && <input placeholder="Service name" value={customService} onChange={e => setCustomService(e.target.value)} className="w-full border rounded px-3 py-2" />}
+          <label className="block text-sm text-gray-600">How often</label>
+          <select value={[1, 3, 6, 12, 24].includes(months) ? String(months) : 'custom'} onChange={e => { if (e.target.value === 'custom') { setMonths(18); return; } const next = Number(e.target.value); setMonths(next); if (!editingId) setDue(format(addMonths(new Date(), next), 'yyyy-MM-dd')); }} className="w-full border rounded px-3 py-2">
+            <option value="1">Every month</option>
+            <option value="3">Every 3 months</option>
+            <option value="6">Every 6 months</option>
+            <option value="12">Every year</option>
+            <option value="24">Every 2 years</option>
+            <option value="custom">Custom</option>
+          </select>
+          {![1, 3, 6, 12, 24].includes(months) && <input type="number" min={1} value={months} onChange={e => setMonths(Math.max(1, Number(e.target.value) || 1))} className="w-full border rounded px-3 py-2" />}
+          <label className="block text-sm text-gray-600">Next due</label>
+          <input type="date" required value={due} onChange={e => setDue(e.target.value)} className="w-full border rounded px-3 py-2" />
+          <textarea placeholder="Notes" value={notes} onChange={e => setNotes(e.target.value)} rows={2} className="w-full border rounded px-3 py-2" />
+          <div className="flex gap-2">
+            <button type="submit" disabled={saving} className="bg-blue-600 text-white px-3 py-2 rounded text-sm disabled:opacity-60">{saving ? 'Saving...' : 'Save'}</button>
+            <button type="button" onClick={() => setOpen(false)} className="px-3 py-2 border rounded text-sm">Cancel</button>
+          </div>
+        </form>
+      )}
+      {list.map(job => {
+        const dueDate = job.scheduled_date ? new Date(job.scheduled_date) : null;
+        const overdue = !!dueDate && startOfDay(dueDate) < startOfDay(new Date());
+        const soon = !!dueDate && !overdue && differenceInCalendarDays(dueDate, new Date()) <= 30;
+        return (
+          <div key={job.id} className={`maint-card rounded-lg border p-3 mb-3 ${overdue ? 'bg-orange-100 border-orange-400' : soon ? 'bg-yellow-100 border-yellow-400' : 'bg-white'}`}>
+            <div className="font-medium">{job.description || 'Service'}</div>
+            <div>{job.customer_name || 'No customer'}</div>
+            {job.address && <div className="text-sm">{job.address}</div>}
+            <div className="text-sm mt-1">{overdue ? 'Overdue · ' : 'Due '}{dueDate ? format(dueDate, 'PPP') : 'unscheduled'} · {maintEvery(readMaint(job.notes))}</div>
+            <div className="flex gap-3 mt-2 text-sm">
+              <button type="button" className="text-blue-600" onClick={() => onDone(job)}>Mark done</button>
+              <button type="button" className="text-blue-600" onClick={() => startEdit(job)}>Edit</button>
+              <button type="button" className="text-red-500" onClick={() => onDelete(job.id)}>Delete</button>
+            </div>
+          </div>
+        );
+      })}
+      {list.length === 0 && <p className="text-gray-500 text-sm">None yet. Add a yearly flush, a filter swap, or any repeat service.</p>}
+    </div>
+  );
+}
+
 function InsightsChart({ jobs }: { jobs: Job[] }) {
   const months = Array.from({ length: 12 }, (_, index) => startOfMonth(subMonths(new Date(), 11 - index)));
   const counts = months.map(month => jobs.filter(job => {
-    if (isEvent(job) || isEstimateJob(job) || !job.scheduled_date) return false;
+    if (isEvent(job) || isEstimateJob(job) || isMaintenance(job) || !job.scheduled_date) return false;
     const when = new Date(job.scheduled_date);
     return !Number.isNaN(when.getTime()) && isSameMonth(when, month);
   }).length);
@@ -1872,6 +2063,7 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
 }
 
 function scheduleBlockClass(job: Job) {
+  if (isMaintenance(job)) return 'bg-cyan-700 text-white';
   if (isEvent(job)) return 'bg-amber-500 text-white';
   const stage = estimateStage(job.notes);
   if (stage) return estimateColor(stage).block;
@@ -1881,6 +2073,7 @@ function scheduleBlockClass(job: Job) {
 }
 
 function scheduleLabel(job: Job) {
+  if (isMaintenance(job)) return `${job.description || 'Service'} · ${job.customer_name || 'Customer'}`;
   if (isEvent(job)) return job.customer_name || job.title || 'Event';
   const label = job.customer_name || job.address || 'Job';
   return isEstimateJob(job) ? `Est: ${label}` : label;
