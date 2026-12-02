@@ -507,7 +507,7 @@ function placeDayJobs(dayJobs: Job[], day: Date) {
 export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'calendar' | 'unscheduled' | 'estimates' | 'completed' | 'todos' | 'customers' | 'maintenance' | 'users' | 'estimator'>('calendar');
+  const [activeTab, setActiveTab] = useState<'calendar' | 'unscheduled' | 'estimates' | 'completed' | 'todos' | 'customers' | 'maintenance' | 'users'>('calendar');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [users, setUsers] = useState<{ email: string; nickname: string }[]>([]);
@@ -535,10 +535,6 @@ export default function Home() {
   const [showJobModal, setShowJobModal] = useState(false);
   const [editingJob, setEditingJob] = useState<Job | null>(null);
   const [viewingJob, setViewingJob] = useState<Job | null>(null);
-  const [estHours, setEstHours] = useState(2);
-  const [estRate, setEstRate] = useState(75);
-  const [estMaterials, setEstMaterials] = useState(50);
-  const [estMarkup, setEstMarkup] = useState(20);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [taskAlerts, setTaskAlerts] = useState<string[]>([]);
@@ -584,10 +580,6 @@ export default function Home() {
       document.head.appendChild(style);
     }
   }, []);
-
-  const labor = estHours * estRate;
-  const materialsWithMarkup = estMaterials * (1 + estMarkup / 100);
-  const totalEstimate = labor + materialsWithMarkup;
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -998,7 +990,7 @@ export default function Home() {
 
       {/* Mobile-friendly nav */}
       <nav className="bg-white border-b flex overflow-x-auto px-2 sticky top-[68px] z-10">
-        {(['calendar', 'unscheduled', 'estimates', 'completed', 'todos', 'customers', 'maintenance', 'users', 'estimator'] as const).map(tab => (
+        {(['calendar', 'unscheduled', 'estimates', 'completed', 'todos', 'customers', 'maintenance', 'users'] as const).map(tab => (
           <button key={tab} onClick={() => setActiveTab(tab)}
             className={`px-3 py-3 text-sm font-medium capitalize whitespace-nowrap flex-shrink-0 ${activeTab === tab ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600'}`}>
             {tab === 'todos' ? 'Task List' : tab}{tab === 'todos' && taskAlerts.length > 0 ? ` (${taskAlerts.length})` : ''}
@@ -1307,20 +1299,6 @@ export default function Home() {
               </div>
             ))}
             {users.length === 0 && <p className="text-gray-500">No users yet.</p>}
-          </div>
-        )}
-
-        {activeTab === 'estimator' && (
-          <div className="bg-white p-4 sm:p-6 rounded-xl border max-w-md mx-auto">
-            <h2 className="text-lg font-semibold mb-4">Estimator</h2>
-            <div className="space-y-3">
-              <input type="number" value={estHours} onChange={e => setEstHours(+e.target.value)} placeholder="Hours" className="w-full border rounded px-3 py-2" />
-              <input type="number" value={estRate} onChange={e => setEstRate(+e.target.value)} placeholder="Rate $" className="w-full border rounded px-3 py-2" />
-              <input type="number" value={estMaterials} onChange={e => setEstMaterials(+e.target.value)} placeholder="Materials $" className="w-full border rounded px-3 py-2" />
-              <input type="number" value={estMarkup} onChange={e => setEstMarkup(+e.target.value)} placeholder="Markup %" className="w-full border rounded px-3 py-2" />
-              <div className="pt-2 border-t font-bold">Total: ${totalEstimate.toFixed(2)}</div>
-              <button onClick={() => { setEditingJob({ title: '', estimated_hours: estHours, hourly_rate: estRate, material_cost: estMaterials, markup_percent: estMarkup, status: 'unscheduled' } as any); setShowJobModal(true); }} className="w-full bg-blue-600 text-white py-2 rounded">Create Job from Estimate</button>
-            </div>
           </div>
         )}
       </main>
