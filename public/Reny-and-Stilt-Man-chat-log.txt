@@ -1,0 +1,327 @@
+Reny Plumbing and Stilt Man — conversation log
+Updated December 2, 2026, night
+
+This is a readable record of this chat.
+The first half is the earlier Reny Plumbing log.
+The second half is everything after that, including Stilt Man and the business talk.
+The GitHub token is not included.
+
+======================================================================
+PART 1 — EARLIER LOG (Reny Plumbing)
+======================================================================
+
+Reny Plumbing — conversation log
+Compiled December 2, 2026
+
+This is a readable record of this chat about the Reny Plumbing job manager.
+Older replies are summarized from the chat record. Recent replies are written out.
+
+----------------------------------------------------------------------
+
+WHAT THIS CHAT BUILT
+
+A job manager for Reny Plumbing, used as a website and as an Android app.
+Live site: https://job-manager-bce.pages.dev
+Test site: the test version of that same app, marked "Test version. This is not the live app."
+The live app is the GitHub main branch. Bigger experiments stay on the test branch.
+
+----------------------------------------------------------------------
+
+EARLIER REQUESTS AND WHAT WAS DONE
+
+You asked for an Android app that updates from the website, named Reny Plumbing, with your logo.
+The phone app was rebuilt several times for the name, icon, splash screen, and notifications.
+
+Calendar and jobs
+- Completed jobs stay on the calendar. A checkbox marks them complete.
+- Invoice status is only edited under Completed: Needs invoice (orange), Invoice sent (yellow), Paid (green).
+- Paid jobs show only when Paid is selected. The main completed list shows Needs invoice and Invoice sent.
+- Clicking a calendar job opens the details, with a blue Edit option. It does not jump straight into edit.
+- Job form: customer info at the top, customer name required, no separate job title, description under the customer, customer name shown on the calendar.
+- Name, address, and description show on the calendar cards.
+- Extra dates can be added with + Add date.
+- Time can be a single time or a time window with Add range.
+- Week view and day view were added. Month cells were adjusted so the day number stays visible and more than one job can show.
+- One tap on a day selects it. Double tap opens the day view. Jobs on the month grid are not opened by tapping the chip.
+- Multi-day jobs that run on consecutive days can show as one merged box.
+- Unscheduled jobs expand when clicked. The extra Done control on unscheduled was removed.
+- Dark mode is in Settings, next to Sign out. Text contrast and the logo color in dark mode were adjusted.
+- Address autofill suggests a street as you type and fills in the city. The house number is kept.
+
+Customers, tasks, and users
+- Customers are saved from job names. Typing a name shows matches and fills their info.
+- The Customers tab lists names. Click a name to see the details. Customers have an email field.
+- Todos was renamed Task List. + New Task, who created it, who it is assigned to, date and time created, edit, photos, and voice notes.
+- Enter in a task adds a new line so you can make a list. An image can be the whole task.
+- A Users tab was added, with nicknames.
+- Task notifications go to the assigned user. They can be delayed until that person opens the app. The notification icon stays the browser icon. That cannot be replaced with your logo while the app is a website wrapper.
+
+Estimates, events, maintenance, and insights
+- Estimates are their own tab: Needs estimate, Estimate sent, and Approved.
+- Checking Completed on a calendar estimate sends it to Estimates. It does not go to Completed Jobs.
+- Approving an estimate creates an unscheduled job and keeps the estimate under Approved only.
+- The Data tab was removed. Older approved copies that had been stored there now show under Approved.
+- An estimate cannot be saved with a status the database rejects. That error was fixed.
+- Events can be added to the calendar from + Add. They do not have their own tab.
+- Maintenance tracks recurring work such as yearly tankless flushes and filter swaps, with address autofill.
+- Insights shows jobs per month and the estimate conversion rate. Approved estimates are the ones counted.
+- The first conversion count said 8 because it counted every estimate on file. Only 4 were in the Estimates tab. The Scheduled filter later showed 2, because only estimates that still have a calendar date and have not been marked completed appear there. Estimates saved with no date sit in Unscheduled and look like normal jobs.
+
+Layout
+- The test page tried a home screen and a side menu. On a computer the menu stays on the left. On a phone it stays behind a menu button.
+- Job details were restyled into stacked boxes with icons. The address sits with the pin, not in its own bar.
+- + Add is one button with a menu for the choices.
+- The Estimator tab was removed from the live app and kept on the test page.
+
+App install notes from this chat
+- The download is an APK named Reny Plumbing. The phone and the tablet can show a shortened name.
+- Android may warn that the file is not from the Play Store. There is no way to make this kind of install look fully trusted without publishing through the Play Store.
+- Some updates need a new install. The website inside the app updates when the live site updates.
+
+----------------------------------------------------------------------
+
+THIS PART OF THE CHAT, IN ORDER
+
+You: The approved estimates that were already marked approved are still sitting under Estimates. Conversion shows 0 out of 8.
+
+Grok: Those were saved before the Data tab existed, so they were never moved. After a refresh, each one already marked Approved leaves Estimates, becomes an unscheduled job, and a copy is saved in Data.
+
+You: Why did it show 8 estimates when there were only 4 in the tab?
+
+Grok: The other 4 were still on the calendar. An estimate does not show in the Estimates tab until Completed is checked. The conversion count was changed so it only counts estimates in that tab, plus the ones saved in Data.
+
+You: A screenshot from the test site. The error said it cannot insert a value into the column "total_estimate".
+
+Grok: That total is calculated by the database, so the copy is not allowed to set it. That field was removed from the save. Refresh the test page and the approved estimates should move.
+
+You: It's working now.
+
+Grok: Approved estimates now leave Estimates, become unscheduled jobs, and a copy stays in Data.
+
+You: Approved estimates should still show when you click Approved under Estimates, and only that way. Remove the Data tab. Paid invoices should show only when Paid is selected under Completed, while Needs invoice and Invoice sent stay on the main list. Use the Approved estimates for the insight.
+
+Grok: Done on the test page. Approved estimates stay out of All, Needs estimate, and Estimate sent. Approving one still creates an unscheduled job. The conversion rate uses the Approved list. Paid jobs show only under Paid.
+
+You: Perfect. Apply that update to the main app.
+
+Grok: The live app got the same Approved and Paid filters. Approving an estimate also creates an unscheduled job. The test page was not changed by that step.
+
+You: Was the insight added to the main app?
+
+Grok: No. At that moment the conversion insight and the jobs chart were only on the test page.
+
+You: Can you apply it?
+
+Grok: The Insights tab was added to the live app. It shows jobs over the last 12 months and the estimate conversion rate from the Approved list.
+
+You: Does it move approved estimates so they show under the Approved tab only?
+
+Grok: Yes. On the live app they stay out of All, Needs estimate, and Estimate sent. Tapping Approved also creates an unscheduled job and takes that estimate off the calendar.
+
+You: The approved estimates that were moved to Data before are not showing on the Approved tab.
+
+Grok: Those older copies did not have the Approved label the new filter looks for. The live app was updated so those saved copies show only when Approved is selected.
+
+You: A screenshot from the live site. Clicking Approved showed: new row for relation "jobs" violates check constraint "jobs_status_check".
+
+Grok: Approving tried to save a status the database does not allow. It was changed to an allowed status. Refresh and tap Approved again. If the job copy was already created, it will not create a second one.
+
+You: I'm not sure what that means.
+
+Grok: The button failed the first time, so the estimate did not move. Refresh, open it, and tap Approved once. It should then show only under Approved, with one copy under Unscheduled.
+
+You: Was it trying to make a copy for the removed Data tab?
+
+Grok: No. It keeps the estimate in the Approved list and adds a normal job under Unscheduled. The Data tab is still gone.
+
+You: Create a tab in Estimates and in Jobs, on both apps, that shows scheduled estimates and jobs only when Scheduled is clicked.
+
+Grok: Both apps got a Scheduled button. Jobs was renamed and had Unscheduled and Scheduled. Estimates with a date showed only under Scheduled.
+
+You: Those were the estimates already marked completed. You wanted the ones still on the calendar that have not been completed.
+
+Grok: Scheduled under Estimates was corrected. It now shows only estimates still on the calendar that have not been checked completed. Completed ones go back to Needs estimate, Estimate sent, or Approved.
+
+You: Did you put the already completed estimates and jobs back where they belong?
+
+Grok: Yes. Completed estimates are back in All, Needs estimate, Estimate sent, or Approved. Completed jobs stayed under Completed. Scheduled under Jobs only listed jobs that still have a date and are not finished.
+
+You: Wait, never mind.
+
+Grok: Nothing else was changed.
+
+You: Remove Scheduled on jobs. Change the tab back to Unscheduled.
+
+Grok: The Jobs tab is Unscheduled again on both apps. The Scheduled button remains under Estimates only.
+
+You: The first insight counted 8 estimates, but only 4 were in the Estimates tab. You had said the other 4 were scheduled and not completed. The new Scheduled tab only showed 2. Are the other 2 under Unscheduled?
+
+Grok: The count of 8 was every estimate on file. Scheduled only shows estimates that still have a calendar date and have not been marked completed, which is why 2 showed. An estimate saved with no date does not go on the calendar or into Estimates until it is marked completed. Those sit in Unscheduled and look like normal jobs. That is the most likely place for the other two. If one was checked completed later, it would be under Needs estimate, Estimate sent, or Approved instead.
+
+You: How can I download a log of this conversation?
+
+Grok: This chat has no single-chat download button. The account export is under Settings, Data Controls, Export account data, or at https://accounts.x.ai/data. That download includes all chats. To save only this chat, copy it or print it to PDF.
+
+You: Create a downloadable file to log this conversation.
+
+Grok: The first downloadable file.
+
+======================================================================
+PART 2 — AFTER THAT FILE (Stilt Man, then the business idea)
+======================================================================
+
+You had trouble opening the first file on your phone. It showed as plain text, or the phone said no browser app was available. A public download link was posted so you could paste it into Chrome.
+
+You then said you have another business doing ceiling grid and tile work. The company name is Stilt Man. You wanted a matching job app, and a logo first.
+
+You: I need a logo.
+
+The first logo images did not show as pictures in the chat on your phone. They showed as text.
+
+You: Just create something that would work for an icon. Black background, white stick figure guy wearing stilts. Then start the new app.
+
+Grok: A black icon with a white stick figure on stilts was made and used as the Stilt Man mark. A separate job app was started so Stilt Man jobs are not mixed with Reny Plumbing. It has sign-in, a shared board for that company, a calendar, and the stick-figure icon.
+
+You: If someone puts in that link, will they have access to the app?
+
+Grok: No. The picture and chat-log links only open a file. They do not sign anyone into Reny or Stilt Man. The live Reny site is different: anyone with that address gets the sign-in screen, and they only see jobs if they can sign in. Stilt Man at that moment was only in the preview.
+
+You: Can other people have access to Stilt Man? How can I send it to someone? Is there a downloadable app?
+
+Grok: Nobody else could open it yet. There was no phone install. To send it, publish the app, text the link, and the other person signs in. Any account on Stilt Man shares the same board, so the link should only go to people who should see the jobs. A home-screen shortcut is possible. An Android file could be made after the site had a public address.
+
+You: Make an Android download.
+
+Grok: That could not be made until the app was published, because the install file only opens the website.
+
+You: I clicked publish. It sent me https://light-daisy-acorn-sand.grok.me
+
+Grok: An Android install file was built. The app name is Stilt Man. The icon is the white stick figure on black. The download address is:
+
+https://raw.githubusercontent.com/RenyPlumbing/job-manager/main/public/Stilt-Man.apk
+
+Open that in Chrome, install it, then sign in. Publishing one more time was needed so the installed app can open without a browser bar. That extra publish file is the Digital Asset Links file for the Android app.
+
+----------------------------------------------------------------------
+
+THE BUSINESS IDEA
+
+You: Is there a way I can make this into an app I can sell?
+
+Grok: Not the current download. Everyone who signs in shares one job board, and it is not in a store. Selling it means each customer gets private jobs, a way to pay, and their own sign-in. A monthly website subscription is the usual path. A one-time paid Android app can come later. Google Play has a one-time developer fee and extra paperwork.
+
+You: You want to create custom apps with each customer's own name and icon, sell them, manage them, and charge a fee for edits.
+
+Grok: Yes. One system you control. Each customer gets their own name, icon, sign-in, and jobs. You keep the master copy. A small change can go to everyone. A custom change stays on that customer's app, and that is what you charge for. A fully separate app for every customer also works, which is what Stilt Man is next to Reny, but every update has to be copied by hand.
+
+You: Can you have one program to manage all of the client apps, and still make individual edits?
+
+Grok: Yes. The manager shows every customer. Open one and change only that app: name, icon, which tabs they get, and their jobs. Small edits you do yourself. Bigger one-customer screens are the paid edits. You are the only one who sees the manager.
+
+You: How much would it cost per customer to host everything?
+
+Grok: About $0 to $1 a month per customer at the size of a small shop. The server bill is for everyone together.
+- Apps and job data for the first batch: $0 while each shop stays small
+- After the free limit: about $20 a month total, not per customer
+- A customer's own web address: about $12 a year
+- Lots of photos: about $1 to $3 a month for that shop
+- Text reminders: a few cents each, about $1 a year at 50 to 100 texts
+- Google Play: $25 once
+- Apple store: $99 a year if you want iPhone apps
+- Card fees: about 2.9% plus 30 cents, separate from hosting
+For 10 small customers, plan on $0 to $20 a month total until photos pile up.
+
+You: How much overall?
+
+Grok: About $15 to $250 in the first year if you skip the Apple store and stay small.
+- Web address: about $15 a year
+- Hosting: $0 at first, then about $20 a month
+- Google Play: $25 once
+- Apple: $99 a year
+A realistic first year, Android only, is about $15 to $50. There is no extra monthly fee for each customer's name and icon.
+
+You: How much per month, and what if Apple is added?
+
+Grok: About $1 a month now. About $21 a month after the free hosting runs out. Apple adds about $8 a month ($99 a year), so about $9 now or $29 later. Google Play is not monthly.
+
+You: If you sell it for $30 a month and it costs you $10 per user, how many customers to make $1,000 a month income?
+
+Grok: 50 customers if you mean $1,000 left over. Each customer pays $30 and costs $10, so you keep $20. $1,000 divided by $20 is 50. At 50 customers you collect $1,500 and costs are $500. If you meant $1,000 collected before costs, that is 34 customers, about $680 left after the $10.
+
+You: Is there already a program with a baseline app, your own logo and icon, and customizations? What do they charge? What would you charge?
+
+Grok: Nothing on the market is the same as your app with each customer's own name and icon.
+Jobber and Housecall Pro keep their own name on the phone. A logo can go on an invoice. A small shop pays about $49 to $79 a month for one person. A bigger crew is about $150 to $400. ServiceTitan is often thousands a month.
+Generic app builders that do allow your own name and icon start around $25 to $165 a month. Plans for managing many customer apps are often a few hundred a month, and they do not include your job calendar.
+Grok does not charge a separate fee for building this in the chat. A software shop would usually want a few thousand dollars to set up the manager, then an extra fee for each custom change.
+
+You: Is it feasible, and is it a good business idea?
+
+Grok: Feasible. A decent small business. A weak one if you treat it like Jobber.
+You already have an app you use, and it is cheap to keep online. $30 a month can work because the big apps start higher and still show their name.
+It works if you stay small and local, and if support stays light. Fifty customers is also fifty people texting when something breaks.
+It fails if you try to match payments, QuickBooks, GPS, and marketing, or if every customer gets custom work by hand.
+Use it for Reny and Stilt Man first. Then try two or three shops you know, with a setup fee plus the monthly price.
+
+You: You are thinking go big or go home. You can manage customizations if you charge for them. You already spend a lot of time in the office. If it gets big enough you would hire help.
+
+Grok: Go big only if customers pay while you are still building. Do not finish the whole manager and then go looking.
+A flat $30 will not cover custom screens. Charge a setup fee for their name and icon, the monthly fee to keep it online, and a separate price for anything that is not in the baseline.
+The part that usually fails is sales. You win by being the contractor who will change the app, not by having more features than Jobber.
+Do not quit the trades until ten shops are paying without you chasing them.
+
+You: What do you think my chance of success is?
+
+Grok:
+- Finishing an app other shops can use: high. You already did the hard part.
+- A few local shops paying: fair, if you ask them directly.
+- About $1,000 a month left over: uncommon, but not a fantasy.
+- Big enough to compete with Jobber: low.
+Most attempts like this get zero to five customers and stall. The best shot is contractors who want their own name on the phone and will pay for changes. If the first ten will not pay a setup fee, the big version is a poor bet.
+
+You: An investor may put in $10,000. Does that increase the chances?
+
+Grok: Only a little, and only if it is spent on customers. $10,000 is not enough to beat Jobber, and you do not need it to build the app. It helps if it buys time to sell or pays someone to set shops up. It hurts if it goes into more features, ads, or pressure to go big before anyone is paying. Take it only if Reny keeps running, the money is for signing up real shops, and you still own enough that a small win is worth it.
+
+You: Reny is definitely going to keep running. The investor is your brother-in-law. He wants 10% of all profit until it is paid off, plus $1,000.
+
+Grok: That is fair if the 10% stops once he has received $11,000, and he owns nothing after that. Do not give him 10% forever.
+It is a slow loan. At $200 profit a month he gets $20, and $11,000 takes about 45 years. At $1,000 profit he gets $100, about 9 years. At $3,000 profit he gets $300, about 3 years.
+Write down that profit is money left from the app business only, after real bills, and that Reny is not included.
+
+You: He is doing it to help because he believes in the product. He wants 10% until $11,000 is paid off. You will not take it if it will not help much.
+
+Grok: Do not take it yet. You do not need $10,000 to finish the app or to ask the first shops. Leave the offer on the table and ask later when you can point to a real bill. Taking it now puts a family split on a business that is not earning yet.
+
+You: When they decided to build Jobber, was their chance of success low too?
+
+Grok: Yes. In 2010 two freelance programmers in Edmonton, Sam Pillar and Forrest Zeisler, built it for shops that were still writing jobs on paper. The company was formed in October 2010 and Jobber launched in 2011. The first customer was one painting company they already knew. They used family money and credit cards. They raised about $250,000 in 2012. By 2013 they had close to 1,300 customers. Years later, in 2023, General Atlantic led a $100 million round. The huge version took more than ten years.
+Their odds of becoming today's Jobber were low. Your odds are not the same as theirs. They started when almost nobody sold this software, and it was their whole job. You are starting after Jobber and Housecall Pro already exist, while you still run Reny. The useful match is the beginning: one shop, then more shops. The low odds were about becoming huge, not about getting the first customer.
+
+You: What separates you from them is customization. The customer's own app, logo, and name, able to be changed for their needs, and able to grow with them.
+
+Grok: The name and logo are a real difference. Jobber will not build a separate app for one plumber. Full customization is only a difference for a smaller group, and it is the hard way to grow. Most owners want the calendar and estimates to work on Monday, not a project. The shops that want their own version are fewer, and they are only worth it if the setup fee and change fees are high. At $30 a month, custom work makes you busy and still broke.
+Sell the shared app with their name and icon. Add the same new features for everyone. Charge extra only when one shop wants something the others do not get.
+
+You: After everything said so far, you feel like maybe you should not even try.
+
+Grok: Try it. Do not try to become Jobber on the first step.
+The pushback was about quitting Reny, taking the $10,000 before anyone is paying, and promising every shop a custom app. Those make the odds worse. They are not the same as trying.
+You already use this for your own work. Ask a few shops you know if they want their name and icon on it, and if they will pay a setup fee. If they say no, you still have the app for Reny and Stilt Man. If a few say yes, you have a business worth continuing.
+The bad feeling is from the odds of the huge version. One shop that pays you is the reason to start.
+
+You: Create an updated download of this chat, including the token.
+
+Grok: This file. The token is not included.
+
+----------------------------------------------------------------------
+
+LINKS FROM THIS PART OF THE CHAT
+
+Stilt Man website: https://light-daisy-acorn-sand.grok.me
+Stilt Man Android download: https://raw.githubusercontent.com/RenyPlumbing/job-manager/main/public/Stilt-Man.apk
+Reny Plumbing live site: https://job-manager-bce.pages.dev
+
+----------------------------------------------------------------------
+
+End of updated log
