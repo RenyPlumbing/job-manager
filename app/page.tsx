@@ -717,6 +717,18 @@ export default function Home() {
     }
   }
 
+  async function updateCustomer(oldName: string, updates: { name: string; phone: string; email: string; address: string }) {
+    const { data } = await supabase.from('customers').select('id, name').ilike('name', oldName);
+    const existing = (data || []).find((row: any) => row.name.trim().toLowerCase() === oldName.toLowerCase());
+    if (existing) {
+      await supabase.from('customers').update({ name: updates.name, phone: updates.phone || null, address: updates.address || null }).eq('id', existing.id);
+    } else {
+      await supabase.from('customers').insert({ name: updates.name, phone: updates.phone || null, address: updates.address || null });
+    }
+    await supabase.from('jobs').update({ customer_name: updates.name, customer_phone: updates.phone || null, address: updates.address || null }).ilike('customer_name', oldName);
+    await fetchData();
+  }
+
   async function signIn(email: string, password: string) {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) alert(error.message);
@@ -1362,6 +1374,19 @@ export default function Home() {
                         <DetailRow kind="email">{customer.email || 'N/A'}</DetailRow>
                       </div>
                       <ContactActions phone={customer.phone} address={customer.address} />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const name = prompt('Edit name:', customer.name) || customer.name
+                          const phone = prompt('Edit phone:', customer.phone || '') || ''
+                          const email = prompt('Edit email:', customer.email || '') || ''
+                          const address = prompt('Edit address:', customer.address || '') || ''
+                          updateCustomer(customer.name, { name, phone, email, address })
+                        }}
+                        className="mt-2 text-blue-600 text-sm font-medium"
+                      >
+                        Edit Contact
+                      </button>
                       <h4 className="font-medium pt-2">Jobs</h4>
                       {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key && !isDataLog(job)).length === 0 && <p className="text-gray-500">No jobs yet.</p>}
                       {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key && !isDataLog(job)).map(job => (
