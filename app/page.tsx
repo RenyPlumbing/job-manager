@@ -278,19 +278,20 @@ let userEnsure: Promise<unknown> | null = null;
 
 const TASK_MARK = '@@task:';
 
-function packTask(text: string, creator: string, assignee: string, photos: string[] = [], audio = '') {
+function packTask(text: string, creator: string, assignee: string, photos: string[] = [], audio = '', done = '') {
   const clean = photos.map(photo => photo.replace(/^b64:/, '')).filter(Boolean);
   const photoPart = clean.length ? `@@photos:${clean.join('|')}` : '';
   const audioPart = audio ? `@@audio:${audio}` : '';
-  return `${TASK_MARK}${creator}|${assignee}@@${text.trim()}${photoPart}${audioPart}`;
+  const donePart = done ? `|${done}` : '';
+  return `${TASK_MARK}${creator}|${assignee}${donePart}@@${text.trim()}${photoPart}${audioPart}`;
 }
 
 function unpackTask(title?: string) {
-  const empty = { text: title || '', creator: '', assignee: '', photos: [] as string[], audio: '' };
+  const empty = { text: title || '', creator: '', assignee: '', photos: [] as string[], audio: '', done: '' };
   if (!title?.startsWith(TASK_MARK)) return empty;
   const rest = title.slice(TASK_MARK.length);
   const splitAt = rest.indexOf('@@');
-  if (splitAt === -1) return { text: title, creator: '', assignee: '', photos: [] as string[], audio: '' };
+  if (splitAt === -1) return { text: title || '', creator: '', assignee: '', photos: [] as string[], audio: '', done: '' };
   const meta = rest.slice(0, splitAt);
   let body = rest.slice(splitAt + 2);
   const audioAt = body.indexOf('@@audio:');
@@ -305,14 +306,25 @@ function unpackTask(title?: string) {
     photos = body.slice(photoAt + '@@photos:'.length).split('|').filter(Boolean).map(photo => photo.startsWith('b64:') ? photo : `b64:${photo}`);
     body = body.slice(0, photoAt);
   }
-  const bar = meta.indexOf('|');
+  const pieces = meta.split('|');
   return {
     text: body,
-    creator: bar === -1 ? meta : meta.slice(0, bar),
-    assignee: bar === -1 ? '' : meta.slice(bar + 1),
+    creator: pieces[0] || '',
+    assignee: pieces[1] || '',
     photos,
     audio,
+    done: pieces.slice(2).join('|'),
   };
+}
+
+const TASK_ARCHIVE_MS = 3 * 24 * 60 * 60 * 1000;
+
+function taskArchived(todo: { title: string; completed: boolean }, now = Date.now()) {
+  if (!todo.completed) return false;
+  const done = unpackTask(todo.title).done;
+  const time = done ? new Date(done).getTime() : NaN;
+  if (!done || Number.isNaN(time)) return true;
+  return now - time >= TASK_ARCHIVE_MS;
 }
 
 function taskNoticeBody(task: { text: string; photos: string[]; audio: string }) {
@@ -542,6 +554,8 @@ export default function Home() {
   const [todos, setTodos] = useState<Todo[]>([]);
   const [users, setUsers] = useState<{ email: string; nickname: string }[]>([]);
   const [showTaskForm, setShowTaskForm] = useState(false);
+  const [taskPage, setTaskPage] = useState<'open' | 'done'>('open');
+  const [taskClock, setTaskClock] = useState(() => Date.now());
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskAssignee, setNewTaskAssignee] = useState('');
   const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
@@ -647,6 +661,11 @@ export default function Home() {
     if (!email || localStorage.getItem('reny-task-notify') !== '1') return;
     savePushSubscription(email).catch(() => {});
   }, [session]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setTaskClock(Date.now()), 60 * 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   async function fetchData() {
     const { data: jobsData } = await supabase.from('jobs').select('*').order('created_at', { ascending: false });
@@ -974,7 +993,7 @@ export default function Home() {
   async function assignTodo(todo: Todo, assignee: string) {
     const parsed = unpackTask(todo.title);
     const creator = parsed.creator || session?.user?.email || '';
-    const { error } = await supabase.from('todos').update({ title: packTask(parsed.text, creator, assignee, parsed.photos, parsed.audio) }).eq('id', todo.id);
+    const { error } = await supabase.from('todos').update({ title: packTask(parsed.text, creator, assignee, parsed.photos, parsed.audio, parsed.done) }).eq('id', todo.id);
     if (error) { alert(error.message); return; }
     if (assignee && assignee !== parsed.assignee) await sendAssigneePush(assignee, taskNoticeBody(parsed), `reny-${todo.id}`);
     await fetchData();
@@ -990,7 +1009,7 @@ export default function Home() {
       alert('Add a task, a photo, or a recording.');
       return;
     }
-    const { error } = await supabase.from('todos').update({ title: packTask(trimmed, parsed.creator, parsed.assignee, nextPhotos, audio) }).eq('id', todo.id);
+    const { error } = await supabase.from('todos').update({ title: packTask(trimmed, parsed.creator, parsed.assignee, nextPhotos, audio, parsed.done) }).eq('id', todo.id);
     if (error) { alert(error.message); return; }
     setEditingTodoId(null);
     setEditTaskPhotos([]);
@@ -998,8 +1017,12 @@ export default function Home() {
     await fetchData();
   }
 
-  async function toggleTodo(id: string, completed: boolean) {
-    const { error } = await supabase.from('todos').update({ completed: !completed }).eq('id', id);
+  async function toggleTodo(todo: Todo) {
+    const parsed = unpackTask(todo.title);
+    const completed = !todo.completed;
+    const done = completed ? new Date().toISOString() : '';
+    const title = packTask(parsed.text, parsed.creator, parsed.assignee, parsed.photos, parsed.audio, done);
+    const { error } = await supabase.from('todos').update({ completed, title }).eq('id', todo.id);
     if (error) { alert(error.message); return; }
     await fetchData();
   }
@@ -1282,9 +1305,12 @@ export default function Home() {
 
         {activeTab === 'todos' && (
           <div>
-            <div className="flex justify-between items-center mb-3">
-              <h2 className="text-lg font-semibold">Task List</h2>
-              <button onClick={() => { setShowTaskForm(true); setNewTaskAudio(''); setNewTaskPhotos([]); }} className="text-sm text-blue-600">+ New Task</button>
+            <div className="flex justify-between items-center mb-3 gap-2">
+              <div className="flex items-baseline gap-4">
+                <button type="button" onClick={() => setTaskPage('open')} className={`text-lg font-semibold ${taskPage === 'open' ? 'text-blue-600' : 'text-gray-500'}`}>Task List</button>
+                <button type="button" onClick={() => setTaskPage('done')} className={`text-lg font-semibold ${taskPage === 'done' ? 'text-blue-600' : 'text-gray-500'}`}>Completed</button>
+              </div>
+              {taskPage === 'open' && <button onClick={() => { setShowTaskForm(true); setNewTaskAudio(''); setNewTaskPhotos([]); }} className="text-sm text-blue-600">+ New Task</button>}
             </div>
             {!notifyOn && (
               <button type="button" onClick={enableTaskAlerts} className="w-full mb-3 bg-blue-600 text-white rounded-lg py-3">Turn on alerts</button>
@@ -1306,13 +1332,13 @@ export default function Home() {
                 </div>
               </form>
             )}
-            {todos.map(todo => {
+            {todos.filter(todo => taskPage === 'done' ? taskArchived(todo, taskClock) : !taskArchived(todo, taskClock)).map(todo => {
               const task = unpackTask(todo.title);
               const creator = users.find(person => person.email === task.creator);
               return (
                 <div key={todo.id} className="bg-white p-3 rounded-lg border mb-2">
                   <div className="flex items-start gap-3">
-                    <input type="checkbox" checked={todo.completed} onChange={() => toggleTodo(todo.id, todo.completed)} className="w-5 h-5 mt-1" />
+                    <input type="checkbox" checked={todo.completed} onChange={() => toggleTodo(todo)} className="w-5 h-5 mt-1" />
                     <div className="flex-1 min-w-0">
                       {editingTodoId === todo.id ? (
                         <form onSubmit={e => { e.preventDefault(); editTodo(todo, editTaskTitle, editTaskPhotos, editTaskAudio); }} className="space-y-2">
@@ -1330,6 +1356,7 @@ export default function Home() {
                       {task.photos.length > 0 && <PhotoGallery urls={task.photos} />}
                       {task.audio && <div className="mt-2"><VoiceNote audio={task.audio} /></div>}
                       <p className="text-xs text-gray-500 mt-1">Created{todo.created_at ? ` ${format(new Date(todo.created_at), 'PPp')}` : ''} by {creator?.nickname || task.creator || 'Unknown'}</p>
+                      {todo.completed && <p className="text-xs text-gray-500 mt-1">Completed{task.done ? ` ${format(new Date(task.done), 'PPp')}` : ''}</p>}
                       <label className="block text-xs text-gray-500 mt-2">Assigned to</label>
                       <select value={task.assignee} onChange={e => assignTodo(todo, e.target.value)} className="w-full border rounded px-2 py-1.5 text-sm mt-1">
                         <option value="">Unassigned</option>
@@ -1346,6 +1373,9 @@ export default function Home() {
                 </div>
               );
             })}
+            {todos.filter(todo => taskPage === 'done' ? taskArchived(todo, taskClock) : !taskArchived(todo, taskClock)).length === 0 && (
+              <p className="text-gray-500">{taskPage === 'done' ? 'No completed tasks yet.' : 'No tasks yet.'}</p>
+            )}
           </div>
         )}
 
