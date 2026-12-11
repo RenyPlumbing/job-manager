@@ -284,9 +284,9 @@ let userEnsure: Promise<unknown> | null = null;
 
 const TASK_MARK = '@@task:';
 
-function packTask(text: string, creator: string, assignee: string, photos: string[] = [], audio = '', done = '', link = '') {
-  const clean = photos.map(photo => photo.replace(/^b64:/, '')).filter(Boolean);
-  const photoPart = clean.length ? `@@photos:${clean.join('|')}` : '';
+function packTask(text: string, creator: string, assignee: string, photos: string[] | number = [], audio = '', done = '', link = '') {
+  const count = typeof photos === 'number' ? photos : photos.length;
+  const photoPart = count > 0 ? `@@photocount:${count}` : '';
   const audioPart = audio ? `@@audio:${audio}` : '';
   const donePart = done ? `|${done}` : '';
   const linkPart = link ? `@@link:${link}` : '';
@@ -294,11 +294,11 @@ function packTask(text: string, creator: string, assignee: string, photos: strin
 }
 
 function unpackTask(title?: string) {
-  const empty = { text: title || '', creator: '', assignee: '', photos: [] as string[], audio: '', done: '', link: '' };
+  const empty = { text: title || '', creator: '', assignee: '', photos: [] as string[], photoCount: 0, audio: '', done: '', link: '' };
   if (!title?.startsWith(TASK_MARK)) return empty;
   const rest = title.slice(TASK_MARK.length);
   const splitAt = rest.indexOf('@@');
-  if (splitAt === -1) return { text: title || '', creator: '', assignee: '', photos: [] as string[], audio: '', done: '', link: '' };
+  if (splitAt === -1) return { text: title || '', creator: '', assignee: '', photos: [] as string[], photoCount: 0, audio: '', done: '', link: '' };
   const meta = rest.slice(0, splitAt);
   let body = rest.slice(splitAt + 2);
   const audioAt = body.indexOf('@@audio:');
@@ -313,6 +313,12 @@ function unpackTask(title?: string) {
     photos = body.slice(photoAt + '@@photos:'.length).split('|').filter(Boolean).map(photo => photo.startsWith('b64:') ? photo : `b64:${photo}`);
     body = body.slice(0, photoAt);
   }
+  let photoCount = photos.length;
+  const countAt = body.indexOf('@@photocount:');
+  if (countAt !== -1) {
+    photoCount = Number(body.slice(countAt + '@@photocount:'.length)) || photoCount;
+    body = body.slice(0, countAt);
+  }
   let link = '';
   const linkAt = body.indexOf('@@link:');
   if (linkAt !== -1) {
@@ -325,6 +331,7 @@ function unpackTask(title?: string) {
     creator: pieces[0] || '',
     assignee: pieces[1] || '',
     photos,
+    photoCount,
     audio,
     done: pieces.slice(2).join('|'),
     link,
@@ -363,9 +370,9 @@ function TaskLinkSelect({ value, jobs, customers, onChange }: { value: string; j
   );
 }
 
-function taskNoticeBody(task: { text: string; photos: string[]; audio: string }) {
+function taskNoticeBody(task: { text: string; photos?: string[]; photoCount?: number; audio: string }) {
   if (task.text.trim()) return task.text.trim();
-  if (task.photos.length) return 'Photo task';
+  if ((task.photos && task.photos.length) || task.photoCount) return 'Photo task';
   if (task.audio) return 'Voice recording';
   return 'New task';
 }
@@ -440,6 +447,57 @@ async function filesToPhotos(files: File[]) {
     }
   }
   return { photos, failed };
+}
+
+const FILE_MARK = '@@file:';
+let movingTaskPhotos = false;
+
+function taskFileTitle(taskId: string, index: number, photo: string) {
+  return `${FILE_MARK}${taskId}:${index}:${photo.replace(/^b64:/, '')}`;
+}
+
+async function saveTaskPhotoRows(taskId: string, photos: string[], start: number) {
+  if (!taskId || !photos.length) return null;
+  const { error } = await supabase.from('todos').insert(photos.map((photo, index) => ({
+    title: taskFileTitle(taskId, start + index, photo),
+    completed: true,
+  })));
+  return error;
+}
+
+async function detachTaskPhotos(taskId: string, parsed: { photos: string[]; photoCount: number }) {
+  if (!parsed.photos.length) return null;
+  const { data, error } = await supabase.from('todos').select('id').like('title', `${FILE_MARK}${taskId}:%`).limit(1);
+  if (error) return error;
+  if (data?.length) return null;
+  return saveTaskPhotoRows(taskId, parsed.photos, 0);
+}
+
+async function moveEmbeddedTaskPhotos() {
+  if (movingTaskPhotos) return;
+  movingTaskPhotos = true;
+  try {
+    for (let round = 0; round < 40; round += 1) {
+      const { data: ids, error } = await supabase.from('todos').select('id').like('title', '%@@photos:%').limit(2);
+      if (error || !ids?.length) break;
+      for (const row of ids) {
+        const { data: full } = await supabase.from('todos').select('id, title').eq('id', row.id).maybeSingle();
+        if (!full?.title || !full.title.includes('@@photos:')) continue;
+        const parsed = unpackTask(full.title);
+        const { data: already } = await supabase.from('todos').select('id').like('title', `${FILE_MARK}${full.id}:%`).limit(1);
+        if (!already?.length && parsed.photos.length) {
+          const fileError = await saveTaskPhotoRows(full.id, parsed.photos, 0);
+          if (fileError) return;
+        }
+        const { error: updateError } = await supabase.from('todos').update({
+          title: packTask(parsed.text, parsed.creator, parsed.assignee, parsed.photoCount || parsed.photos.length, parsed.audio, parsed.done, parsed.link),
+        }).eq('id', full.id);
+        if (updateError) return;
+      }
+    }
+  } finally {
+    movingTaskPhotos = false;
+  }
 }
 
 function audioSrc(stored: string) {
@@ -591,6 +649,7 @@ export default function Home() {
   const [users, setUsers] = useState<{ email: string; nickname: string }[]>([]);
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [taskPage, setTaskPage] = useState<'open' | 'done'>('open');
+  const [openTaskPhotos, setOpenTaskPhotos] = useState<Record<string, string[]>>({});
   const [taskClock, setTaskClock] = useState(() => Date.now());
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskAssignee, setNewTaskAssignee] = useState('');
@@ -708,8 +767,9 @@ export default function Home() {
   }, []);
 
   async function fetchData() {
-    const { data: jobsData } = await supabase.from('jobs').select('*').order('created_at', { ascending: false });
-    const { data: todosData } = await supabase.from('todos').select('*').order('created_at', { ascending: false });
+    await moveEmbeddedTaskPhotos();
+    const { data: jobsData } = await supabase.from('jobs').select('id,title,description,status,scheduled_date,customer_name,customer_phone,address,notes,estimated_hours,hourly_rate,material_cost,markup_percent,total_estimate,created_at').order('created_at', { ascending: false });
+    const { data: todosData } = await supabase.from('todos').select('id, title, completed, created_at').not('title', 'like', `${FILE_MARK}%`).order('created_at', { ascending: false });
     const { data: customerData } = await supabase.from('customers').select('name, phone, address').order('name');
     const allTodos = todosData || [];
     const email = session?.user?.email;
@@ -877,22 +937,34 @@ export default function Home() {
 
   async function saveJob(jobData: any, newPhotos: File[]) {
     let jobId = editingJob?.id;
-    const photoUrls = [...(editingJob?.photos || [])];
+    let photoUrls: string[] | null = editingJob?.photos ? [...editingJob.photos] : null;
     const failed: string[] = [];
 
-    for (const file of newPhotos) {
-      try {
-        const blob = await compressImage(file);
-        const dataUrl = await blobToDataUrl(blob);
-        const base64 = dataUrl.split(',')[1];
-        if (!base64) throw new Error('empty');
-        photoUrls.push('b64:' + base64);
-      } catch {
-        failed.push(file.name || 'photo');
+    if (newPhotos.length) {
+      if (jobId && !photoUrls) {
+        const { data, error } = await supabase.from('jobs').select('photos').eq('id', jobId).maybeSingle();
+        if (error) { alert(error.message); return; }
+        photoUrls = [...(data?.photos || [])];
       }
+      if (!photoUrls) photoUrls = [];
+      for (const file of newPhotos) {
+        try {
+          const blob = await compressImage(file);
+          const dataUrl = await blobToDataUrl(blob);
+          const base64 = dataUrl.split(',')[1];
+          if (!base64) throw new Error('empty');
+          photoUrls.push('b64:' + base64);
+        } catch {
+          failed.push(file.name || 'photo');
+        }
+      }
+      if (failed.length) alert('Could not save: ' + failed.join(', '));
+      jobData.photos = photoUrls;
+    } else if (!jobId) {
+      jobData.photos = [];
+    } else {
+      delete jobData.photos;
     }
-    if (failed.length) alert('Could not save: ' + failed.join(', '));
-    jobData.photos = photoUrls;
 
     if (jobId) {
       const { error } = await supabase.from('jobs').update(jobData).eq('id', jobId);
@@ -962,6 +1034,12 @@ export default function Home() {
       if (findError) { alert(findError.message); return; }
       if (!existing?.length) {
         const saved = packNotes(readEmail(job.notes), job.notes || '', '', [], '', false, '', 0);
+        let photos = job.photos;
+        if (!photos) {
+          const { data: photoRow, error: photoError } = await supabase.from('jobs').select('photos').eq('id', job.id).maybeSingle();
+          if (photoError) { alert(photoError.message); return; }
+          photos = photoRow?.photos || [];
+        }
         const { error: logError } = await supabase.from('jobs').insert({
           title: job.customer_name || job.title || 'Job',
           description: job.description || null,
@@ -975,7 +1053,7 @@ export default function Home() {
           hourly_rate: job.hourly_rate || null,
           material_cost: job.material_cost || null,
           markup_percent: job.markup_percent || null,
-          photos: job.photos || [],
+          photos: photos || [],
         });
         if (logError) { alert(logError.message); return; }
       }
@@ -1042,8 +1120,12 @@ export default function Home() {
       alert('Add a task, a photo, or a recording.');
       return;
     }
-    const { data, error } = await supabase.from('todos').insert({ title: packTask(text, creator, assignee, photos, audio, '', link) }).select('id').single();
+    const { data, error } = await supabase.from('todos').insert({ title: packTask(text, creator, assignee, photos.length, audio, '', link) }).select('id').single();
     if (error) { alert(error.message); return; }
+    if (data?.id) {
+      const fileError = await saveTaskPhotoRows(data.id, photos, 0);
+      if (fileError) alert(fileError.message);
+    }
     if (assignee) await sendAssigneePush(assignee, taskNoticeBody({ text, photos, audio }), data?.id ? `reny-${data.id}` : 'reny-task');
     setNewTaskTitle('');
     setNewTaskAssignee('');
@@ -1056,8 +1138,10 @@ export default function Home() {
 
   async function assignTodo(todo: Todo, assignee: string) {
     const parsed = unpackTask(todo.title);
+    const detachError = await detachTaskPhotos(todo.id, parsed);
+    if (detachError) { alert(detachError.message); return; }
     const creator = parsed.creator || session?.user?.email || '';
-    const { error } = await supabase.from('todos').update({ title: packTask(parsed.text, creator, assignee, parsed.photos, parsed.audio, parsed.done, parsed.link) }).eq('id', todo.id);
+    const { error } = await supabase.from('todos').update({ title: packTask(parsed.text, creator, assignee, parsed.photoCount || parsed.photos.length, parsed.audio, parsed.done, parsed.link) }).eq('id', todo.id);
     if (error) { alert(error.message); return; }
     if (assignee && assignee !== parsed.assignee) await sendAssigneePush(assignee, taskNoticeBody(parsed), `reny-${todo.id}`);
     await fetchData();
@@ -1065,8 +1149,10 @@ export default function Home() {
 
   async function linkTodo(todo: Todo, link: string) {
     const parsed = unpackTask(todo.title);
+    const detachError = await detachTaskPhotos(todo.id, parsed);
+    if (detachError) { alert(detachError.message); return; }
     const creator = parsed.creator || session?.user?.email || '';
-    const { error } = await supabase.from('todos').update({ title: packTask(parsed.text, creator, parsed.assignee, parsed.photos, parsed.audio, parsed.done, link) }).eq('id', todo.id);
+    const { error } = await supabase.from('todos').update({ title: packTask(parsed.text, creator, parsed.assignee, parsed.photoCount || parsed.photos.length, parsed.audio, parsed.done, link) }).eq('id', todo.id);
     if (error) { alert(error.message); return; }
     await fetchData();
   }
@@ -1076,12 +1162,17 @@ export default function Home() {
     const parsed = unpackTask(todo.title);
     const { photos, failed } = await filesToPhotos(files);
     if (failed.length) alert('Could not save: ' + failed.join(', '));
-    const nextPhotos = [...parsed.photos, ...photos];
-    if (!trimmed && nextPhotos.length === 0 && !audio) {
+    const detachError = await detachTaskPhotos(todo.id, parsed);
+    if (detachError) { alert(detachError.message); return; }
+    const kept = parsed.photoCount || parsed.photos.length;
+    const nextCount = kept + photos.length;
+    if (!trimmed && nextCount === 0 && !audio) {
       alert('Add a task, a photo, or a recording.');
       return;
     }
-    const { error } = await supabase.from('todos').update({ title: packTask(trimmed, parsed.creator, parsed.assignee, nextPhotos, audio, parsed.done, parsed.link) }).eq('id', todo.id);
+    const fileError = await saveTaskPhotoRows(todo.id, photos, kept);
+    if (fileError) { alert(fileError.message); return; }
+    const { error } = await supabase.from('todos').update({ title: packTask(trimmed, parsed.creator, parsed.assignee, nextCount, audio, parsed.done, parsed.link) }).eq('id', todo.id);
     if (error) { alert(error.message); return; }
     setEditingTodoId(null);
     setEditTaskPhotos([]);
@@ -1091,18 +1182,33 @@ export default function Home() {
 
   async function toggleTodo(todo: Todo) {
     const parsed = unpackTask(todo.title);
+    const detachError = await detachTaskPhotos(todo.id, parsed);
+    if (detachError) { alert(detachError.message); return; }
     const completed = !todo.completed;
     const done = completed ? new Date().toISOString() : '';
-    const title = packTask(parsed.text, parsed.creator, parsed.assignee, parsed.photos, parsed.audio, done, parsed.link);
+    const title = packTask(parsed.text, parsed.creator, parsed.assignee, parsed.photoCount || parsed.photos.length, parsed.audio, done, parsed.link);
     const { error } = await supabase.from('todos').update({ completed, title }).eq('id', todo.id);
     if (error) { alert(error.message); return; }
     await fetchData();
   }
 
   async function deleteTodo(id: string) {
+    const { error: fileError } = await supabase.from('todos').delete().like('title', `${FILE_MARK}${id}:%`);
+    if (fileError) { alert(fileError.message); return; }
     const { error } = await supabase.from('todos').delete().eq('id', id);
     if (error) { alert(error.message); return; }
     await fetchData();
+  }
+
+  async function showTaskPhotos(taskId: string) {
+    const { data, error } = await supabase.from('todos').select('title').like('title', `${FILE_MARK}${taskId}:%`);
+    if (error) { alert(error.message); return; }
+    const photos = (data || []).map(row => {
+      const rest = String(row.title || '').slice(`${FILE_MARK}${taskId}:`.length);
+      const split = rest.indexOf(':');
+      return { index: Number(rest.slice(0, split)), url: `b64:${rest.slice(split + 1)}` };
+    }).sort((a, b) => a.index - b.index).map(item => item.url);
+    setOpenTaskPhotos(current => ({ ...current, [taskId]: photos }));
   }
 
   if (authLoading) return <div className="p-8 text-center">Loading...</div>;
@@ -1447,6 +1553,11 @@ export default function Home() {
                         task.text ? <div className={`whitespace-pre-wrap ${todo.completed ? 'line-through text-gray-400' : ''}`}>{task.text}</div> : null
                       )}
                       {task.photos.length > 0 && <PhotoGallery urls={task.photos} />}
+                      {task.photoCount > 0 && !task.photos.length && (
+                        openTaskPhotos[todo.id]
+                          ? <PhotoGallery urls={openTaskPhotos[todo.id]} />
+                          : <button type="button" onClick={() => showTaskPhotos(todo.id)} className="mt-2 text-sm text-blue-600">{task.photoCount === 1 ? 'Show photo' : `Show ${task.photoCount} photos`}</button>
+                      )}
                       {task.audio && <div className="mt-2"><VoiceNote audio={task.audio} /></div>}
                       <p className="text-xs text-gray-500 mt-1">Created{todo.created_at ? ` ${format(new Date(todo.created_at), 'PPp')}` : ''} by {creator?.nickname || task.creator || 'Unknown'}</p>
                       {todo.completed && <p className="text-xs text-gray-500 mt-1">Completed{task.done ? ` ${format(new Date(task.done), 'PPp')}` : ''}</p>}
@@ -1778,7 +1889,6 @@ function JobCard({ job, onEdit, onDelete, onToggleComplete, showCompletedCheck, 
         <div className="flex-1 min-w-0">
           {onOpen ? <button type="button" onClick={onOpen} className="w-full text-left">{info}</button> : info}
           {!event && <ContactActions phone={job.customer_phone} address={job.address} />}
-          {job.photos && job.photos.length > 0 && <PhotoGallery urls={job.photos} />}
           {showCompletedCheck && (
             <label className="flex items-center gap-2 mt-3 text-sm font-medium text-gray-900">
               <input type="checkbox" className="w-5 h-5" checked={job.status === 'completed' || !!estimateStage(job.notes)} onChange={() => onToggleComplete(!(job.status === 'completed' || estimateStage(job.notes)))} />
@@ -1854,6 +1964,15 @@ function DetailRow({ kind, children, tall }: { kind: 'name' | 'street' | 'city' 
 function JobDetails({ job, onClose, onEdit }: { job: Job; onClose: () => void; onEdit: () => void }) {
   const email = readEmail(job.notes);
   const notes = readNotes(job.notes);
+  const [photos, setPhotos] = useState<string[] | null>(job.photos || null);
+  useEffect(() => {
+    if (job.photos) { setPhotos(job.photos); return; }
+    let cancel = false;
+    supabase.from('jobs').select('photos').eq('id', job.id).maybeSingle().then(({ data }) => {
+      if (!cancel) setPhotos(data?.photos || []);
+    });
+    return () => { cancel = true; };
+  }, [job.id, job.photos]);
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-3" onClick={onClose}>
       <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-4" onClick={e => e.stopPropagation()}>
@@ -1878,7 +1997,7 @@ function JobDetails({ job, onClose, onEdit }: { job: Job; onClose: () => void; o
           )}
         </div>
         {!isEvent(job) && <ContactActions phone={job.customer_phone} address={job.address} />}
-        {job.photos && job.photos.length > 0 && <PhotoGallery urls={job.photos} />}
+        {photos && photos.length > 0 && <PhotoGallery urls={photos} />}
         <button type="button" onClick={onClose} className="mt-4 w-full border rounded py-2">Close</button>
       </div>
     </div>
@@ -1924,6 +2043,15 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
     };
   });
   const [newPhotos, setNewPhotos] = useState<File[]>([]);
+  const [savedPhotos, setSavedPhotos] = useState<string[]>(job?.photos || []);
+  useEffect(() => {
+    if (!job?.id || job.photos) return;
+    let cancel = false;
+    supabase.from('jobs').select('photos').eq('id', job.id).maybeSingle().then(({ data }) => {
+      if (!cancel) setSavedPhotos(data?.photos || []);
+    });
+    return () => { cancel = true; };
+  }, [job?.id, job?.photos]);
   const [saving, setSaving] = useState(false);
   const [nameOpen, setNameOpen] = useState(false);
   const [addressOpen, setAddressOpen] = useState(false);
@@ -2124,7 +2252,7 @@ function JobModal({ job, customers, onClose, onSave, defaultDate }: any) {
           <div>
             <label className="text-sm text-gray-600">Photos</label>
             <input type="file" accept="image/*" multiple onChange={e => setNewPhotos(Array.from(e.target.files || []))} className="w-full text-sm mt-1" />
-            {job?.photos && job.photos.length > 0 && <PhotoGallery urls={job.photos} />}
+            {savedPhotos.length > 0 && <PhotoGallery urls={savedPhotos} />}
           </div>
           <div className="flex gap-2 pt-2 sticky bottom-0 bg-white">
             <button type="submit" disabled={saving} className="flex-1 bg-blue-600 text-white py-2 rounded disabled:opacity-60">{saving ? 'Saving...' : 'Save'}</button>
