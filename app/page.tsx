@@ -785,13 +785,16 @@ export default function Home() {
     const phone = updates.phone.trim();
     const email = updates.email.trim();
     const address = updates.address.trim();
+    const missingTable = (message?: string) => /customers/i.test(message || '') && /schema cache|does not exist|not find/i.test(message || '');
     const { data, error: customerError } = await supabase.from('customers').select('id, name').ilike('name', oldName);
-    if (customerError) { alert(customerError.message); return false; }
-    const existing = (data || []).find((row: any) => row.name.trim().toLowerCase() === oldName.toLowerCase());
-    const customerResult = existing
-      ? await supabase.from('customers').update({ name, phone: phone || null, address: address || null }).eq('id', existing.id)
-      : await supabase.from('customers').insert({ name, phone: phone || null, address: address || null });
-    if (customerResult.error) { alert(customerResult.error.message); return false; }
+    if (customerError && !missingTable(customerError.message)) { alert(customerError.message); return false; }
+    if (!customerError) {
+      const existing = (data || []).find((row: any) => row.name.trim().toLowerCase() === oldName.toLowerCase());
+      const customerResult = existing
+        ? await supabase.from('customers').update({ name, phone: phone || null, address: address || null }).eq('id', existing.id)
+        : await supabase.from('customers').insert({ name, phone: phone || null, address: address || null });
+      if (customerResult.error && !missingTable(customerResult.error.message)) { alert(customerResult.error.message); return false; }
+    }
     const { data: matched, error: jobsError } = await supabase.from('jobs').select('id, notes, customer_name').ilike('customer_name', oldName);
     if (jobsError) { alert(jobsError.message); return false; }
     const rows = (matched || []).filter((row: any) => (row.customer_name || '').trim().toLowerCase() === oldName.toLowerCase());
