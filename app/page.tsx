@@ -278,20 +278,21 @@ let userEnsure: Promise<unknown> | null = null;
 
 const TASK_MARK = '@@task:';
 
-function packTask(text: string, creator: string, assignee: string, photos: string[] = [], audio = '', done = '') {
+function packTask(text: string, creator: string, assignee: string, photos: string[] = [], audio = '', done = '', link = '') {
   const clean = photos.map(photo => photo.replace(/^b64:/, '')).filter(Boolean);
   const photoPart = clean.length ? `@@photos:${clean.join('|')}` : '';
   const audioPart = audio ? `@@audio:${audio}` : '';
   const donePart = done ? `|${done}` : '';
-  return `${TASK_MARK}${creator}|${assignee}${donePart}@@${text.trim()}${photoPart}${audioPart}`;
+  const linkPart = link ? `@@link:${link}` : '';
+  return `${TASK_MARK}${creator}|${assignee}${donePart}@@${text.trim()}${linkPart}${photoPart}${audioPart}`;
 }
 
 function unpackTask(title?: string) {
-  const empty = { text: title || '', creator: '', assignee: '', photos: [] as string[], audio: '', done: '' };
+  const empty = { text: title || '', creator: '', assignee: '', photos: [] as string[], audio: '', done: '', link: '' };
   if (!title?.startsWith(TASK_MARK)) return empty;
   const rest = title.slice(TASK_MARK.length);
   const splitAt = rest.indexOf('@@');
-  if (splitAt === -1) return { text: title || '', creator: '', assignee: '', photos: [] as string[], audio: '', done: '' };
+  if (splitAt === -1) return { text: title || '', creator: '', assignee: '', photos: [] as string[], audio: '', done: '', link: '' };
   const meta = rest.slice(0, splitAt);
   let body = rest.slice(splitAt + 2);
   const audioAt = body.indexOf('@@audio:');
@@ -306,6 +307,12 @@ function unpackTask(title?: string) {
     photos = body.slice(photoAt + '@@photos:'.length).split('|').filter(Boolean).map(photo => photo.startsWith('b64:') ? photo : `b64:${photo}`);
     body = body.slice(0, photoAt);
   }
+  let link = '';
+  const linkAt = body.indexOf('@@link:');
+  if (linkAt !== -1) {
+    link = body.slice(linkAt + '@@link:'.length);
+    body = body.slice(0, linkAt);
+  }
   const pieces = meta.split('|');
   return {
     text: body,
@@ -314,6 +321,7 @@ function unpackTask(title?: string) {
     photos,
     audio,
     done: pieces.slice(2).join('|'),
+    link,
   };
 }
 
@@ -325,6 +333,28 @@ function taskArchived(todo: { title: string; completed: boolean }, now = Date.no
   const time = done ? new Date(done).getTime() : NaN;
   if (!done || Number.isNaN(time)) return true;
   return now - time >= TASK_ARCHIVE_MS;
+}
+
+function TaskLinkSelect({ value, jobs, customers, onChange }: { value: string; jobs: Job[]; customers: Customer[]; onChange: (next: string) => void }) {
+  const customerOptions = customers.map(customer => ({ value: `customer:${encodeURIComponent(customer.name)}`, label: customer.name }));
+  const jobOptions = jobs.filter(job => !isDataLog(job) && !isEstimateJob(job) && !isEvent(job) && !isMaintenance(job)).map(job => ({
+    value: `job:${job.id}`,
+    label: [job.customer_name || job.title || 'Job', job.description].filter(Boolean).join(' · '),
+  }));
+  const estimateOptions = jobs.filter(job => isEstimateJob(job) && !isDataLog(job)).map(job => ({
+    value: `estimate:${job.id}`,
+    label: [job.customer_name || job.title || 'Estimate', job.description].filter(Boolean).join(' · '),
+  }));
+  const known = new Set([...customerOptions, ...jobOptions, ...estimateOptions].map(item => item.value));
+  return (
+    <select value={value} onChange={e => onChange(e.target.value)} className="w-full border rounded px-2 py-1.5 text-sm mt-1">
+      <option value="">None</option>
+      {value && !known.has(value) && <option value={value}>Saved link</option>}
+      {customerOptions.length > 0 && <optgroup label="Customers">{customerOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}
+      {jobOptions.length > 0 && <optgroup label="Jobs">{jobOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}
+      {estimateOptions.length > 0 && <optgroup label="Estimates">{estimateOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}
+    </select>
+  );
 }
 
 function taskNoticeBody(task: { text: string; photos: string[]; audio: string }) {
@@ -558,6 +588,7 @@ export default function Home() {
   const [taskClock, setTaskClock] = useState(() => Date.now());
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskAssignee, setNewTaskAssignee] = useState('');
+  const [newTaskLink, setNewTaskLink] = useState('');
   const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
   const [editTaskTitle, setEditTaskTitle] = useState('');
   const [newTaskPhotos, setNewTaskPhotos] = useState<File[]>([]);
@@ -970,7 +1001,7 @@ export default function Home() {
     await fetchData();
   }
 
-  async function addTodo(title: string, assignee: string, files: File[], audio: string) {
+  async function addTodo(title: string, assignee: string, files: File[], audio: string, link: string) {
     const text = title.trim();
     const creator = session?.user?.email || '';
     const { photos, failed } = await filesToPhotos(files);
@@ -979,11 +1010,12 @@ export default function Home() {
       alert('Add a task, a photo, or a recording.');
       return;
     }
-    const { data, error } = await supabase.from('todos').insert({ title: packTask(text, creator, assignee, photos, audio) }).select('id').single();
+    const { data, error } = await supabase.from('todos').insert({ title: packTask(text, creator, assignee, photos, audio, '', link) }).select('id').single();
     if (error) { alert(error.message); return; }
     if (assignee) await sendAssigneePush(assignee, taskNoticeBody({ text, photos, audio }), data?.id ? `reny-${data.id}` : 'reny-task');
     setNewTaskTitle('');
     setNewTaskAssignee('');
+    setNewTaskLink('');
     setNewTaskPhotos([]);
     setNewTaskAudio('');
     setShowTaskForm(false);
@@ -993,9 +1025,17 @@ export default function Home() {
   async function assignTodo(todo: Todo, assignee: string) {
     const parsed = unpackTask(todo.title);
     const creator = parsed.creator || session?.user?.email || '';
-    const { error } = await supabase.from('todos').update({ title: packTask(parsed.text, creator, assignee, parsed.photos, parsed.audio, parsed.done) }).eq('id', todo.id);
+    const { error } = await supabase.from('todos').update({ title: packTask(parsed.text, creator, assignee, parsed.photos, parsed.audio, parsed.done, parsed.link) }).eq('id', todo.id);
     if (error) { alert(error.message); return; }
     if (assignee && assignee !== parsed.assignee) await sendAssigneePush(assignee, taskNoticeBody(parsed), `reny-${todo.id}`);
+    await fetchData();
+  }
+
+  async function linkTodo(todo: Todo, link: string) {
+    const parsed = unpackTask(todo.title);
+    const creator = parsed.creator || session?.user?.email || '';
+    const { error } = await supabase.from('todos').update({ title: packTask(parsed.text, creator, parsed.assignee, parsed.photos, parsed.audio, parsed.done, link) }).eq('id', todo.id);
+    if (error) { alert(error.message); return; }
     await fetchData();
   }
 
@@ -1009,7 +1049,7 @@ export default function Home() {
       alert('Add a task, a photo, or a recording.');
       return;
     }
-    const { error } = await supabase.from('todos').update({ title: packTask(trimmed, parsed.creator, parsed.assignee, nextPhotos, audio, parsed.done) }).eq('id', todo.id);
+    const { error } = await supabase.from('todos').update({ title: packTask(trimmed, parsed.creator, parsed.assignee, nextPhotos, audio, parsed.done, parsed.link) }).eq('id', todo.id);
     if (error) { alert(error.message); return; }
     setEditingTodoId(null);
     setEditTaskPhotos([]);
@@ -1021,7 +1061,7 @@ export default function Home() {
     const parsed = unpackTask(todo.title);
     const completed = !todo.completed;
     const done = completed ? new Date().toISOString() : '';
-    const title = packTask(parsed.text, parsed.creator, parsed.assignee, parsed.photos, parsed.audio, done);
+    const title = packTask(parsed.text, parsed.creator, parsed.assignee, parsed.photos, parsed.audio, done, parsed.link);
     const { error } = await supabase.from('todos').update({ completed, title }).eq('id', todo.id);
     if (error) { alert(error.message); return; }
     await fetchData();
@@ -1042,6 +1082,25 @@ export default function Home() {
   const days = eachDayOfInterval({ start: startOfWeek(monthStart, { weekStartsOn: 0 }), end: endOfWeek(monthEnd, { weekStartsOn: 0 }) });
   const customers = customerDirectory(jobs, savedCustomers);
   const jobsOnDate = (date: Date) => jobs.filter(job => !isDataLog(job) && estimateStage(job.notes) !== 'approved' && (job.status === 'scheduled' || job.status === 'completed' || isEstimateJob(job)) && [job.scheduled_date, ...readExtraDates(job.notes)].some(value => value && isSameDay(new Date(value), date)));
+
+  function openTaskLink(link: string) {
+    const colon = link.indexOf(':');
+    if (colon < 1) return;
+    const kind = link.slice(0, colon);
+    const value = decodeURIComponent(link.slice(colon + 1));
+    if (kind === 'customer') {
+      setCustomerQuery('');
+      setOpenCustomer(value.trim().toLowerCase());
+      setActiveTab('customers');
+      return;
+    }
+    const job = jobs.find(item => item.id === value);
+    if (!job) {
+      alert('That link is no longer on the board.');
+      return;
+    }
+    setViewingJob(job);
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -1310,13 +1369,13 @@ export default function Home() {
                 <button type="button" onClick={() => setTaskPage('open')} className={`text-lg font-semibold ${taskPage === 'open' ? 'text-blue-600' : 'text-gray-500'}`}>Task List</button>
                 <button type="button" onClick={() => setTaskPage('done')} className={`text-lg font-semibold ${taskPage === 'done' ? 'text-blue-600' : 'text-gray-500'}`}>Completed</button>
               </div>
-              {taskPage === 'open' && <button onClick={() => { setShowTaskForm(true); setNewTaskAudio(''); setNewTaskPhotos([]); }} className="text-sm text-blue-600">+ New Task</button>}
+              {taskPage === 'open' && <button onClick={() => { setShowTaskForm(true); setNewTaskAudio(''); setNewTaskPhotos([]); setNewTaskLink(''); }} className="text-sm text-blue-600">+ New Task</button>}
             </div>
             {!notifyOn && (
               <button type="button" onClick={enableTaskAlerts} className="w-full mb-3 bg-blue-600 text-white rounded-lg py-3">Turn on alerts</button>
             )}
             {showTaskForm && (
-              <form onSubmit={e => { e.preventDefault(); addTodo(newTaskTitle, newTaskAssignee, newTaskPhotos, newTaskAudio); }} className="bg-white p-3 rounded-lg border mb-3 space-y-2">
+              <form onSubmit={e => { e.preventDefault(); addTodo(newTaskTitle, newTaskAssignee, newTaskPhotos, newTaskAudio, newTaskLink); }} className="bg-white p-3 rounded-lg border mb-3 space-y-2">
                 <textarea value={newTaskTitle} onChange={e => setNewTaskTitle(e.target.value)} placeholder="Task (optional if you add a photo). Press Enter for a new line." rows={4} className="w-full border rounded px-3 py-2" />
                 <select value={newTaskAssignee} onChange={e => setNewTaskAssignee(e.target.value)} className="w-full border rounded px-3 py-2">
                   <option value="">Assign to...</option>
@@ -1324,6 +1383,8 @@ export default function Home() {
                     <option key={person.email} value={person.email}>{person.nickname || person.email}</option>
                   ))}
                 </select>
+                <label className="block text-xs text-gray-500">Link to</label>
+                <TaskLinkSelect value={newTaskLink} jobs={jobs} customers={customers} onChange={setNewTaskLink} />
                 <input type="file" accept="image/*" multiple onChange={e => setNewTaskPhotos(Array.from(e.target.files || []))} className="w-full text-sm" />
                 <VoiceNote audio={newTaskAudio} onChange={setNewTaskAudio} />
                 <div className="flex gap-2">
@@ -1364,6 +1425,11 @@ export default function Home() {
                           <option key={person.email} value={person.email}>{person.nickname || person.email}</option>
                         ))}
                       </select>
+                      <div className="flex items-center justify-between mt-2">
+                        <label className="text-xs text-gray-500">Link to</label>
+                        {task.link && <button type="button" onClick={() => openTaskLink(task.link)} className="text-xs text-blue-600">Open</button>}
+                      </div>
+                      <TaskLinkSelect value={task.link} jobs={jobs} customers={customers} onChange={value => linkTodo(todo, value)} />
                     </div>
                     <div className="flex flex-col gap-1 text-sm">
                       <button onClick={() => { setEditingTodoId(todo.id); setEditTaskTitle(task.text); setEditTaskPhotos([]); setEditTaskAudio(task.audio); }} className="text-blue-600">Edit</button>
