@@ -251,7 +251,13 @@ function customerDirectory(jobs: Job[], saved: Customer[]): Customer[] {
     const name = (customer.name || '').trim();
     const key = name.toLowerCase();
     if (!key) continue;
-    map.set(key, { name, phone: customer.phone || '', address: customer.address || '' });
+    const previous = map.get(key);
+    map.set(key, {
+      name,
+      phone: customer.phone || previous?.phone || '',
+      address: customer.address || previous?.address || '',
+      email: previous?.email || '',
+    });
   }
   return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -600,6 +606,9 @@ export default function Home() {
   const [savedCustomers, setSavedCustomers] = useState<Customer[]>([]);
   const [customerQuery, setCustomerQuery] = useState('');
   const [openCustomer, setOpenCustomer] = useState<string | null>(null);
+  const [editingCustomerKey, setEditingCustomerKey] = useState<string | null>(null);
+  const [customerDraft, setCustomerDraft] = useState({ name: '', phone: '', email: '', street: '', city: '' });
+  const [savingCustomer, setSavingCustomer] = useState(false);
   const [invoiceFilter, setInvoiceFilter] = useState<'all' | 'needs' | 'sent' | 'paid'>('all');
   const [estimateFilter, setEstimateFilter] = useState<'all' | 'needs' | 'sent' | 'scheduled' | 'approved'>('all');
   const [loading, setLoading] = useState(true);
@@ -768,15 +777,35 @@ export default function Home() {
   }
 
   async function updateCustomer(oldName: string, updates: { name: string; phone: string; email: string; address: string }) {
-    const { data } = await supabase.from('customers').select('id, name').ilike('name', oldName);
-    const existing = (data || []).find((row: any) => row.name.trim().toLowerCase() === oldName.toLowerCase());
-    if (existing) {
-      await supabase.from('customers').update({ name: updates.name, phone: updates.phone || null, address: updates.address || null }).eq('id', existing.id);
-    } else {
-      await supabase.from('customers').insert({ name: updates.name, phone: updates.phone || null, address: updates.address || null });
+    const name = updates.name.trim();
+    if (!name) {
+      alert('Customer name is required.');
+      return false;
     }
-    await supabase.from('jobs').update({ customer_name: updates.name, customer_phone: updates.phone || null, address: updates.address || null }).ilike('customer_name', oldName);
+    const phone = updates.phone.trim();
+    const email = updates.email.trim();
+    const address = updates.address.trim();
+    const { data, error: customerError } = await supabase.from('customers').select('id, name').ilike('name', oldName);
+    if (customerError) { alert(customerError.message); return false; }
+    const existing = (data || []).find((row: any) => row.name.trim().toLowerCase() === oldName.toLowerCase());
+    const customerResult = existing
+      ? await supabase.from('customers').update({ name, phone: phone || null, address: address || null }).eq('id', existing.id)
+      : await supabase.from('customers').insert({ name, phone: phone || null, address: address || null });
+    if (customerResult.error) { alert(customerResult.error.message); return false; }
+    const { data: matched, error: jobsError } = await supabase.from('jobs').select('id, notes, customer_name').ilike('customer_name', oldName);
+    if (jobsError) { alert(jobsError.message); return false; }
+    const rows = (matched || []).filter((row: any) => (row.customer_name || '').trim().toLowerCase() === oldName.toLowerCase());
+    for (const row of rows) {
+      const { error: jobError } = await supabase.from('jobs').update({
+        customer_name: name,
+        customer_phone: phone || null,
+        address: address || null,
+        notes: packNotes(email, row.notes || '', readInvoice(row.notes)),
+      }).eq('id', row.id);
+      if (jobError) { alert(jobError.message); return false; }
+    }
     await fetchData();
+    return true;
   }
 
   async function signIn(email: string, password: string) {
@@ -1464,6 +1493,37 @@ export default function Home() {
                   </button>
                   {open && (
                     <div className="px-3 pb-3 text-sm">
+                      {editingCustomerKey === key ? (
+                        <form
+                          className="space-y-2"
+                          onSubmit={async event => {
+                            event.preventDefault();
+                            if (savingCustomer) return;
+                            setSavingCustomer(true);
+                            const saved = await updateCustomer(customer.name, {
+                              name: customerDraft.name,
+                              phone: customerDraft.phone,
+                              email: customerDraft.email,
+                              address: joinAddress(customerDraft.street, customerDraft.city),
+                            });
+                            setSavingCustomer(false);
+                            if (!saved) return;
+                            setEditingCustomerKey(null);
+                            setOpenCustomer(customerDraft.name.trim().toLowerCase());
+                          }}
+                        >
+                          <input required value={customerDraft.name} onChange={e => setCustomerDraft({ ...customerDraft, name: e.target.value })} placeholder="Name" className="w-full border rounded px-3 py-2" />
+                          <input value={customerDraft.phone} onChange={e => setCustomerDraft({ ...customerDraft, phone: e.target.value })} placeholder="Phone" className="w-full border rounded px-3 py-2" />
+                          <input type="email" value={customerDraft.email} onChange={e => setCustomerDraft({ ...customerDraft, email: e.target.value })} placeholder="Email" className="w-full border rounded px-3 py-2" />
+                          <input value={customerDraft.street} onChange={e => setCustomerDraft({ ...customerDraft, street: e.target.value })} placeholder="Street" className="w-full border rounded px-3 py-2" />
+                          <input value={customerDraft.city} onChange={e => setCustomerDraft({ ...customerDraft, city: e.target.value })} placeholder="City, State ZIP" className="w-full border rounded px-3 py-2" />
+                          <div className="flex gap-2 pt-1">
+                            <button type="submit" disabled={savingCustomer} className="bg-blue-600 text-white px-3 py-2 rounded text-sm disabled:opacity-60">{savingCustomer ? 'Saving...' : 'Save'}</button>
+                            <button type="button" onClick={() => setEditingCustomerKey(null)} className="px-3 py-2 border rounded text-sm">Cancel</button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
                       <div className="rounded-2xl border border-gray-400 p-3 space-y-2">
                         <DetailRow kind="city">{customer.address || 'N/A'}</DetailRow>
                         <DetailRow kind="phone">{customer.phone || 'N/A'}</DetailRow>
@@ -1473,16 +1533,16 @@ export default function Home() {
                       <button
                         type="button"
                         onClick={() => {
-                          const name = prompt('Edit name:', customer.name) || customer.name
-                          const phone = prompt('Edit phone:', customer.phone || '') || ''
-                          const email = prompt('Edit email:', customer.email || '') || ''
-                          const address = prompt('Edit address:', customer.address || '') || ''
-                          updateCustomer(customer.name, { name, phone, email, address })
+                          const address = splitAddress(customer.address);
+                          setCustomerDraft({ name: customer.name, phone: customer.phone || '', email: customer.email || '', street: address.street, city: address.city });
+                          setEditingCustomerKey(key);
                         }}
                         className="mt-2 text-blue-600 text-sm font-medium"
                       >
-                        Edit Contact
+                        Edit
                       </button>
+                        </>
+                      )}
                       <h4 className="font-medium pt-2">Jobs</h4>
                       {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key && !isDataLog(job)).length === 0 && <p className="text-gray-500">No jobs yet.</p>}
                       {jobs.filter(job => (job.customer_name || '').trim().toLowerCase() === key && !isDataLog(job)).map(job => (
