@@ -770,7 +770,7 @@ export default function Home() {
     await moveEmbeddedTaskPhotos();
     const { data: jobsData } = await supabase.from('jobs').select('id,title,description,status,scheduled_date,customer_name,customer_phone,address,notes,estimated_hours,hourly_rate,material_cost,markup_percent,total_estimate,created_at').order('created_at', { ascending: false });
     const { data: todosData } = await supabase.from('todos').select('id, title, completed, created_at').not('title', 'like', `${FILE_MARK}%`).order('created_at', { ascending: false });
-    const { data: customerData } = await supabase.from('customers').select('name, phone, address').order('name');
+    const customerData: Customer[] = [];
     const allTodos = todosData || [];
     const email = session?.user?.email;
     const userTodos = allTodos.filter(todo => userRecord(todo.title));
@@ -821,19 +821,8 @@ export default function Home() {
     await fetchData();
   }
 
-  async function rememberCustomer(jobData: any) {
-    const name = (jobData.customer_name || '').trim();
-    if (!name) return;
-    const phone = jobData.customer_phone || null;
-    const address = jobData.address || null;
-    const { data, error } = await supabase.from('customers').select('id, name').ilike('name', name);
-    if (error) return;
-    const existing = (data || []).find((row: any) => row.name.trim().toLowerCase() === name.toLowerCase());
-    if (existing) {
-      await supabase.from('customers').update({ name, phone, address }).eq('id', existing.id);
-    } else {
-      await supabase.from('customers').insert({ name, phone, address });
-    }
+  async function rememberCustomer(_jobData: any) {
+    return;
   }
 
   async function updateCustomer(oldName: string, updates: { name: string; phone: string; email: string; address: string }) {
@@ -845,16 +834,6 @@ export default function Home() {
     const phone = updates.phone.trim();
     const email = updates.email.trim();
     const address = updates.address.trim();
-    const missingTable = (message?: string) => /customers/i.test(message || '') && /schema cache|does not exist|not find/i.test(message || '');
-    const { data, error: customerError } = await supabase.from('customers').select('id, name').ilike('name', oldName);
-    if (customerError && !missingTable(customerError.message)) { alert(customerError.message); return false; }
-    if (!customerError) {
-      const existing = (data || []).find((row: any) => row.name.trim().toLowerCase() === oldName.toLowerCase());
-      const customerResult = existing
-        ? await supabase.from('customers').update({ name, phone: phone || null, address: address || null }).eq('id', existing.id)
-        : await supabase.from('customers').insert({ name, phone: phone || null, address: address || null });
-      if (customerResult.error && !missingTable(customerResult.error.message)) { alert(customerResult.error.message); return false; }
-    }
     const { data: matched, error: jobsError } = await supabase.from('jobs').select('id, notes, customer_name').ilike('customer_name', oldName);
     if (jobsError) { alert(jobsError.message); return false; }
     const rows = (matched || []).filter((row: any) => (row.customer_name || '').trim().toLowerCase() === oldName.toLowerCase());
